@@ -39,7 +39,7 @@ public class ScreenFlightTests
         Assert.InRange(int.Parse(a.Text("Countdown")), 17, 20); Assert.DoesNotContain(AppDriver.Running(), p => { Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out uint pid); return p.Id == pid; });
         Thread.Sleep(700); AppDriver.Shot("Focus Rocket: предупреждение", "warning"); AppDriver.Shot("Focus Rocket: полёт", "mini");
         string stands = a.Text("Time"); Thread.Sleep(400); Assert.Equal(stands, a.Text("Time"));
-        Assert.True(a.Shows("Клавиши Ctrl + Alt + Backspace тоже вернут к учёбе."), "the keys are ours"); AppDriver.Hotkey(); AppDriver.Until(() => w.Minimised, "back to study minimises the window"); AppDriver.Until(() => !a.Has("WarningTitle"), "the warning is gone");
+        Assert.True(a.Shows("Клавиши Ctrl + Alt + Backspace тоже вернут к учёбе."), "the keys are ours"); a.Click("Спрятать мини-окно"); AppDriver.Until(() => AppDriver.Handle("Focus Rocket: полёт") == 0, "it is hidden"); a.Click("WarningPause"); Assert.Equal("Лететь дальше", a.Text("PauseButton")); a.Click("PauseButton"); a.Text("WarningTitle"); AppDriver.Hotkey(); AppDriver.Until(() => w.Minimised, "back to study minimises the window"); AppDriver.Until(() => !a.Has("WarningTitle"), "the warning is gone");
         Assert.Equal("Прибытие!", a.Text("ResultTitle", 30)); Assert.Equal("Учёбы было 20 мин, очков за полёт: 20.", a.Text("ResultLine")); Thread.Sleep(900); AppDriver.Shot("Focus Rocket", "result");
         a.Click("Ещё полёт"); Assert.Equal("80 км от Земли", a.Text("WayKm"));
     }
@@ -59,11 +59,27 @@ public class ScreenFlightTests
 
     [Fact] public void Pomodoro_with_a_rest_between_two_rounds()
     {
-        using var a = new AppDriver(150, s => { s.SetSetting("mode", "pomodoro"); s.SetSetting("rounds", "2"); }, (uint)Environment.ProcessId); a.Text("WayTitle", 20); Assert.Equal("2 круга", a.Text("Rounds")); Assert.StartsWith("2 круга по 25 минут, отдых по 5. Всё вместе 55 мин. За 50 минут долетишь", a.Text("PlanText"));
+        using var a = new AppDriver(150, s => { s.SetSetting("mode", "pomodoro"); s.SetSetting("rounds", "2"); }, (uint)Environment.ProcessId); a.Text("WayTitle", 20); Assert.Equal("2 круга", a.Text("Rounds")); Assert.StartsWith("2 круга по 25 минут, отдых по 5. В каждом круге одна пауза. Всё вместе 55 мин. За 50 минут долетишь", a.Text("PlanText"));
         a.Click("Start"); a.Text("CheckList"); a.Click("Fly"); Assert.Equal("круг 1 из 2, полёт пробный", a.Text("Note")); Assert.InRange(Seconds(a.Text("Time")), 600, 1500); Assert.Equal("Пауза · 1", a.Text("PauseButton")); Thread.Sleep(300); AppDriver.Shot("Focus Rocket: полёт", "mini-round");
+        a.Click("PauseButton"); AppDriver.Until(() => a.Text("PauseButton") == "Лететь дальше", "the pause of the first round"); a.Click("PauseButton"); AppDriver.Until(() => a.Text("PauseButton") == "Пауза · 0", "it is used"); a.Click("PauseButton"); Assert.Equal("Пауза в этом круге уже была", a.Text("AskTitle")); a.Click("Лететь дальше");
         AppDriver.Until(() => a.Text("Note") == "отдых после 1-го круга, открывать можно всё", "the rest", 14); using var w = new ForbiddenWindow(); var t = Stopwatch.StartNew(); while (t.Elapsed.TotalSeconds < 2.7) { Assert.False(a.Has("WarningTitle"), "anything is allowed during a rest"); Thread.Sleep(100); }
-        Assert.Equal("Лететь дальше", a.Text("PauseButton")); Assert.InRange(Seconds(a.Text("Time")), 1, 300); AppDriver.Shot("Focus Rocket: полёт", "mini-rest"); a.Click("PauseButton"); Assert.Equal("круг 2 из 2, полёт пробный", a.Text("Note")); a.Text("WarningTitle"); AppDriver.Hotkey(); AppDriver.Until(() => w.Minimised, "the window is minimised");
+        Assert.Equal("Лететь дальше", a.Text("PauseButton")); Assert.InRange(Seconds(a.Text("Time")), 1, 300); AppDriver.Shot("Focus Rocket: полёт", "mini-rest"); a.Click("PauseButton"); Assert.Equal("круг 2 из 2, полёт пробный", a.Text("Note")); Assert.Equal("Пауза · 1", a.Text("PauseButton")); a.Text("WarningTitle"); AppDriver.Hotkey(); AppDriver.Until(() => w.Minimised, "the window is minimised");
         Assert.Equal("Прибытие!", a.Text("ResultTitle", 20)); Assert.Equal("Учёбы было 50 мин, очков за полёт: 50.", a.Text("ResultLine")); using var s = new Store(a.Data); Assert.Equal(50, s.Points(), 6);
+    }
+
+    static void Maximize() { Native.ShowWindowAsync(AppDriver.Handle("Focus Rocket"), 3); AppDriver.Until(() => Native.IsZoomed(AppDriver.Handle("Focus Rocket")), "the maximized window"); }
+
+    [Fact] public void A_maximized_window_shows_the_result_of_a_stopped_pomodoro()
+    {
+        using var a = new AppDriver(20, s => { s.SetSetting("mode", "pomodoro"); s.SetSetting("rounds", "3"); }); a.Text("WayTitle", 20); Maximize(); a.Click("Start"); a.Text("CheckList"); a.Click("Fly"); a.Text("Time"); Thread.Sleep(700); Assert.Equal(0, AppDriver.Handle("Focus Rocket"));
+        a.Click("StopButton"); a.Text("AskTitle"); a.Click("Сорвать полёт"); Assert.Equal("Полёт сорван", a.Text("ResultTitle")); Assert.True(Native.IsZoomed(AppDriver.Handle("Focus Rocket")), "the window is as large as it was"); Assert.False(File.Exists(Path.Combine(a.Data, "errors.log")));
+        a.Click("Ещё полёт"); a.Click("Start"); a.Text("CheckList"); a.Click("Fly"); Assert.StartsWith("круг 1 из 3", a.Text("Note")); a.Click("StopButton"); a.Click("Сорвать полёт"); Assert.Equal("Полёт сорван", a.Text("ResultTitle"));
+    }
+
+    [Theory] [InlineData(3)] [InlineData(6)] public void Arrival_does_not_take_the_keyboard_from_a_maximized_or_minimized_window(int state)
+    {
+        using var a = new AppDriver(120, For(10), (uint)Environment.ProcessId); a.Text("WayTitle", 20); IntPtr h = AppDriver.Handle("Focus Rocket"); if (state == 3) Maximize(); a.Click("Start"); a.Text("CheckList"); a.Click("Fly"); if (state == 6) { Thread.Sleep(500); Native.ShowWindowAsync(h, 6); } a.Text("Time"); using var w = new ForbiddenWindow(); Native.SetForegroundWindow(w.Handle); a.Text("WarningTitle"); AppDriver.Hotkey(); AppDriver.Until(() => w.Minimised, "back to study");
+        Assert.Equal("Прибытие!", a.Text("ResultTitle", 20)); Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out uint front); Assert.DoesNotContain(AppDriver.Running(), p => p.Id == front); Assert.False(Native.IsIconic(h)); Assert.Equal(state == 3, Native.IsZoomed(h)); Assert.False(File.Exists(Path.Combine(a.Data, "errors.log")));
     }
 
     [Fact] public void In_English_there_is_no_Russian_word_on_any_screen()
@@ -118,8 +134,8 @@ public class ScreenFlightTests
         var home = Native.WorkArea(Native.MonitorFromWindow(AppDriver.Handle("Focus Rocket: полёт"), 2)); Native.GetWindowRect(AppDriver.Handle("Focus Rocket: полёт"), out var mini); Assert.Equal((home.Right - 24, home.Bottom - 24), (mini.Right, mini.Bottom)); Assert.Equal((0, 0), (home.Left, home.Top)); AppDriver.Shot("Focus Rocket: полёт", "mini");
         using var w = new ForbiddenWindow(other); w.Restore(); a.Text("WarningTitle"); Thread.Sleep(500); Native.GetWindowRect(AppDriver.Handle("Focus Rocket: предупреждение"), out var r); AppDriver.Shot("Focus Rocket: предупреждение", "warning-200");
         var b = Native.Monitors().First(m => m.Left != 0 || m.Top != 0); Assert.True(r.Left >= b.Left && r.Right <= b.Right && r.Top >= b.Top && r.Bottom <= b.Bottom, $"warning {r.Left},{r.Top} {r.Width}x{r.Height} on {b.Left},{b.Top} {b.Width}x{b.Height}"); Assert.InRange((r.Left + r.Right) / 2 - (b.Left + b.Right) / 2, -3, 3);
-        a.Click("Это служебное окно, не следить за ним"); AppDriver.Until(() => !a.Has("WarningTitle"), "a service window is skipped"); Thread.Sleep(2600); Assert.False(a.Has("WarningTitle"));
-        a.Click("StopButton"); a.Text("AskTitle"); Thread.Sleep(300); AppDriver.Shot("Focus Rocket", "ask"); a.Click("Сорвать полёт"); a.Text("ResultTitle"); a.Click("Списки"); a.Click("Служебные окна"); Thread.Sleep(300); AppDriver.Shot("Focus Rocket", "service");
+        a.Click("Это служебное окно, не следить за ним"); AppDriver.Until(() => !a.Has("WarningTitle"), "a service window is skipped"); using (var s = new Store(a.Data)) Assert.Equal("testhost", Assert.Single(s.ServiceWindows()).Title); Thread.Sleep(2600); Assert.False(a.Has("WarningTitle"));
+        a.Click("StopButton"); a.Text("AskTitle"); Thread.Sleep(300); AppDriver.Shot("Focus Rocket", "ask"); a.Click("Сорвать полёт"); a.Text("ResultTitle"); AppDriver.Shot("Focus Rocket", "service-1"); a.Click("Списки"); Thread.Sleep(300); AppDriver.Shot("Focus Rocket", "service-2"); a.Click("Служебные окна"); Thread.Sleep(300); AppDriver.Shot("Focus Rocket", "service");
     }
 
     static int Seconds(string clock) => clock.Split(':').Aggregate(0, (sum, part) => sum * 60 + int.Parse(part));

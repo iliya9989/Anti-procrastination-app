@@ -3,6 +3,7 @@ using System.Windows.Threading;
 using FocusRocket.App.Data;
 using FocusRocket.App.Platform;
 using FocusRocket.Core;
+using Microsoft.Data.Sqlite;
 using Microsoft.Win32;
 
 namespace FocusRocket.App;
@@ -15,12 +16,12 @@ public sealed record FlightResult(bool Arrived, BreakReason? Reason, string Reas
 /// </summary>
 public sealed class Controller : IDisposable
 {
-    public const int TrialFlights = 2;
-    static readonly TimeSpan Step = TimeSpan.FromMilliseconds(250), SaveEvery = TimeSpan.FromSeconds(10), Gap = TimeSpan.FromSeconds(5), StuckAfter = TimeSpan.FromSeconds(1.5);
+    static readonly TimeSpan Step = TimeSpan.FromMilliseconds(250), SaveEvery = TimeSpan.FromSeconds(10), RetryAfter = TimeSpan.FromSeconds(3), Gap = TimeSpan.FromSeconds(5), StuckAfter = TimeSpan.FromSeconds(1.5);
 
     readonly Dispatcher _ui;
     readonly DispatcherTimer _timer;
     readonly WindowWatcher _watcher = new();
+    readonly PowerWatch _power = new();
     readonly Stopwatch _clock = Stopwatch.StartNew(); // does not depend on the clock of Windows
     readonly double _speed;
     readonly IReadOnlySet<uint>? _only;
@@ -29,12 +30,13 @@ public sealed class Controller : IDisposable
     readonly Dictionary<(int Peer, long Window), long> _allowedTabs = [];
     AccessPolicy? _policy;
     TimeSpan _last, _saved, _returnedAt, _asked;
-    bool _sleeping, _locked, _returned;
+    bool _locked, _returned, _unsaved, _awake;
     int _restarts;
     (DateTimeOffset At, TimeSpan From, string[] Names)? _warning;
 
     public Store Store { get; }
     public bool Mute { get; }
+    public bool Quiet { get; }
     public ChromeLink Chrome { get; }
     public Sounds Sounds { get; } = new();
     public Flight? Flight { get; private set; }
@@ -51,7 +53,7 @@ public sealed class Controller : IDisposable
         _ui = ui; _speed = options.Speed; _only = options.Only; _restarts = options.Restarts;
         Store = new(options.Folder);
         Loc.Use(Store.Setting("language"));
-        Mute = options.Mute;
+        Mute = options.Mute; Quiet = options.Quiet;
         if (Mute) Sounds.Volume = 0;
         bool newFiles = Extension.Prepare(options.Folder);
         if (options.Trace) _trace = s => File.AppendAllText(Path.Combine(options.Folder, "trace.log"), $"{DateTime.Now:HH:mm:ss.fff} {s}\n");
@@ -60,7 +62,7 @@ public sealed class Controller : IDisposable
         Chrome.TabGone += (peer, window) => { foreach (var (w, c) in Screen.Findings.SelectMany(f => f.Windows)) if (c is not null && c.Peer == peer && c.Id == window) Native.Minimise(w.Handle); };
         _timer = new(DispatcherPriority.Send, ui) { Interval = Step };
         _timer.Tick += (_, _) => Tick();
-        SystemEvents.PowerModeChanged += OnPower;
+        _power.Changed += Hold;
         SystemEvents.SessionSwitch += OnSession;
         SystemEvents.SessionEnding += OnEnding;
     }
@@ -73,7 +75,7 @@ public sealed class Controller : IDisposable
     /// <param name="rounds">Pomodoro with so many rounds, or 0 for an ordinary flight.</param>
     public void Start(Subject subject, int minutes, int rounds)
     {
-        bool trial = Store.FlightCount() < TrialFlights;
+        bool trial = Store.IsTrial;
         var f = rounds > 0 ? Flight.StartPomodoro(subject.Id, subject.Name, rounds, trial, DateTimeOffset.Now) : Flight.Start(subject.Id, subject.Name, minutes, trial, DateTimeOffset.Now);
         f.Data.HadLink = Chrome.Connected;
         Continue(f);
@@ -89,7 +91,7 @@ public sealed class Controller : IDisposable
     {
         Attach(f);
         Chrome.Watch(true);
-        KeepAwake(f.Data.State != FlightState.Paused);
+        KeepAwake();
         Save(); // the watchdog looks for the flight in the database
         Watchdog.Start(Store.Folder, _restarts);
         _restarts = 0;
@@ -99,10 +101,11 @@ public sealed class Controller : IDisposable
 
     void Attach(Flight f)
     {
-        Flight = f; Stuck = false; _returned = false; _warning = null; _allowedTabs.Clear(); Screen = new([], null, []);
+        Flight = f; Stuck = false; _returned = false; _unsaved = false; _warning = null; _allowedTabs.Clear(); Screen = new([], null, []);
         _policy = PolicyFor(f.Data.SubjectId, f.Data.Permits);
         f.Happened += OnFlight;
         if (f.Data.State == FlightState.Warning) _warning = (DateTimeOffset.Now, _clock.Elapsed, []);
+        f.SetAsleep(_power.Asleep || _locked);
     }
 
     AccessPolicy PolicyFor(long subject, IEnumerable<Rule> permits) => new([.. Store.Rules(subject).Select(r => r.Rule), .. permits], Store.Rules(null).Select(r => r.Rule), Store.ServiceWindows().Select(r => r.Value));
@@ -121,11 +124,16 @@ public sealed class Controller : IDisposable
         if (File.Exists(trap)) { File.Delete(trap); throw new InvalidOperationException("проверка сбоя"); }
 #endif
         if (dt > Gap) dt = TimeSpan.Zero; // it was sleep or a hang, not study
-        if (!f.Asleep) Look(f); // behind the lock screen there is nothing to look at
         if (_speed != 1 && f.Violators.Count == 0) dt *= _speed;
-        f.Tick(dt, DateOnly.FromDateTime(DateTime.Now));
+        f.Tick(dt, DateOnly.FromDateTime(DateTime.Now)); // this time belongs to what was on the screen until now, so it is counted before a new look
         if (f.Finished) return;
-        if (now - _saved > SaveEvery) Save();
+        if (!f.Asleep) Look(f); // behind the lock screen there is nothing to look at
+        if (now - _saved > (_unsaved ? RetryAfter : SaveEvery))
+        {
+            Save();
+            // On battery Windows forgets a standing request five minutes after its own time for sleep. So this time never comes: it is counted anew
+            if (_awake) Native.SetThreadExecutionState(3);
+        }
         if (_returned && now - _returnedAt > StuckAfter) { Stuck = f.Data.State == FlightState.Warning; _returned = false; }
         Ticked?.Invoke();
     }
@@ -141,7 +149,7 @@ public sealed class Controller : IDisposable
         }
         if (Screen.Unmatched && _clock.Elapsed - _asked > TimeSpan.FromSeconds(.7)) { _asked = _clock.Elapsed; Chrome.Ask(); }
         foreach (var w in Screen.Allowed) _allowedTabs[(w.Peer, w.Id)] = w.TabId;
-        f.SetTechnical(Screen.Technical);
+        f.SetTechnical(_unsaved ? Loc.T("hold.save") : Screen.Technical);
         f.SetViolators([.. Screen.Findings.Select(x => x.Violator)]);
     }
 
@@ -167,14 +175,14 @@ public sealed class Controller : IDisposable
         Save();
     }
 
-    /// <summary>In a trial flight a window that fired by mistake can be marked as a service one.</summary>
-    public void MarkAsService(string key)
+    /// <summary>In a trial flight a window that fired by mistake can be marked as a service one. The press counts even if the window has just gone.</summary>
+    public void MarkAsService(string key, string name)
     {
-        if (Flight is not { } f || Screen.Findings.Find(x => x.Violator.Key == key) is not { } found) return;
-        string app = found.Windows[0].Window.App.Key;
-        Store.AddServiceWindow(app, found.Violator.Name);
+        if (Flight is not { } f || !key.StartsWith("app:", StringComparison.Ordinal)) return;
+        string app = key["app:".Length..];
+        Store.AddServiceWindow(app, name);
         _policy!.Skip(app);
-        CloseWarning("service");
+        if (f.Violators.Any(v => v.Key == key)) CloseWarning("service");
         f.Forgive(key);
         if (f.Data.State == FlightState.Warning) OpenWarning(f);
     }
@@ -192,12 +200,11 @@ public sealed class Controller : IDisposable
             case FlightEvent.WarningStarted: Stuck = false; _returned = false; OpenWarning(f); Sounds.Play(Signal.Warning); break;
             case FlightEvent.WarningCleared: Stuck = false; CloseWarning("cleared"); break;
             case FlightEvent.TrialWouldBreak: CloseWarning("trial"); break;
-            case FlightEvent.PauseStarted: KeepAwake(false); break;
-            case FlightEvent.PauseEnded: KeepAwake(true); break;
             case FlightEvent.RestStarted: Sounds.Play(Signal.Rest); break;
             case FlightEvent.RestEnded: Sounds.Play(Signal.Back); break;
             case FlightEvent.Arrived or FlightEvent.Broken: Finish(f); return;
         }
+        KeepAwake();
         Save();
         Happened?.Invoke(e);
     }
@@ -208,7 +215,8 @@ public sealed class Controller : IDisposable
     {
         if (_warning is not { } w || Flight is not { } f) return;
         _warning = null;
-        foreach (var name in w.Names) Store.AddViolation(f.Data.Id, name, w.At, (_clock.Elapsed - w.From).TotalSeconds, outcome);
+        try { foreach (var name in w.Names) Store.AddViolation(f.Data.Id, name, w.At, (_clock.Elapsed - w.From).TotalSeconds, outcome); }
+        catch (SqliteException) { } // a line of the journal is not worth a flight
     }
 
     void Finish(Flight f)
@@ -218,28 +226,37 @@ public sealed class Controller : IDisposable
         double before = Store.Points();
         Store.Finish(f.Data, f.Points);
         Chrome.Watch(false);
-        KeepAwake(false);
         bool arrived = f.Data.State == FlightState.Arrived;
         Sounds.Play(arrived ? Signal.Arrived : Signal.Broken);
         Flight = null; _policy = null;
+        KeepAwake();
         Finished?.Invoke(new(arrived, f.Data.Reason, f.Data.ReasonText, f.Data.Studied.TotalMinutes, f.Points, before, before + f.Points, [.. f.Data.Permits], f.Data.SubjectId, f.Data.Trial));
     }
 
-    void Save() { if (Flight is { Finished: false } f) { Store.SaveCurrent(f.Data); _saved = _clock.Elapsed; } }
+    // The disk may be full or the file taken by another program: then the timer waits, and in a few seconds comes the next try
+    void Save()
+    {
+        if (Flight is not { Finished: false } f) return;
+        try { Store.SaveCurrent(f.Data); _unsaved = false; } catch (SqliteException) { _unsaved = true; }
+        _saved = _clock.Elapsed;
+    }
 
     // ---- sleep, lock, shutdown ----
 
-    void OnPower(object? s, PowerModeChangedEventArgs e) { if (e.Mode != PowerModes.StatusChange) _ui.Invoke(() => { _sleeping = e.Mode == PowerModes.Suspend; Hold(); }); }
     void OnSession(object? s, SessionSwitchEventArgs e) => _ui.Invoke(() => { if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.ConsoleDisconnect) _locked = true; else if (e.Reason is SessionSwitchReason.SessionUnlock or SessionSwitchReason.ConsoleConnect) _locked = false; Hold(); });
     void OnEnding(object? s, SessionEndingEventArgs e) => _ui.Invoke(Save);
-    void Hold() { _last = _clock.Elapsed; Flight?.SetAsleep(_sleeping || _locked); Save(); }
+    void Hold() { _last = _clock.Elapsed; Flight?.SetAsleep(_power.Asleep || _locked); KeepAwake(); Save(); }
 
-    // During a flight the laptop does not fall asleep by itself: the person may be studying from paper
-    static void KeepAwake(bool on) => Native.SetThreadExecutionState(on ? 0x80000003 : 0x80000000);
+    /// <summary>During a flight the laptop does not fall asleep by itself: the person may be studying from paper. On a pause and behind the lock screen it may.</summary>
+    void KeepAwake()
+    {
+        _awake = Flight is { Finished: false, Asleep: false } f && f.Data.State != FlightState.Paused;
+        Native.SetThreadExecutionState(_awake ? 0x80000003 : 0x80000000);
+    }
 
     public void Dispose()
     {
-        SystemEvents.PowerModeChanged -= OnPower; SystemEvents.SessionSwitch -= OnSession; SystemEvents.SessionEnding -= OnEnding;
-        _timer.Stop(); Chrome.Dispose(); Store.Dispose();
+        SystemEvents.SessionSwitch -= OnSession; SystemEvents.SessionEnding -= OnEnding;
+        _timer.Stop(); _power.Dispose(); Chrome.Dispose(); Store.Dispose();
     }
 }

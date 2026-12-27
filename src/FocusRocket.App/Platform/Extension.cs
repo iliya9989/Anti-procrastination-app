@@ -16,6 +16,12 @@ static class Extension
     /// <summary>True when the files have become newer: Chrome keeps the old ones in its memory until the extension is loaded again.</summary>
     public static bool Prepare(string data)
     {
+        try { return Renew(data); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } // the old files stay and work, the next start tries again
+    }
+
+    static bool Renew(string data)
+    {
         string to = Folder(data);
         bool first = !Directory.Exists(to), changed = false;
         Directory.CreateDirectory(to);

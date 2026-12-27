@@ -21,7 +21,7 @@ public class RuleTests
     [InlineData("https://example.com/test?id=5", true)] [InlineData("http://www.example.com/test?id=5&utm_source=mail&gclid=1#answers", true)] [InlineData("https://example.com/test?id=6", false)] [InlineData("https://example.com/test", false)]
     public void Page_is_one_address_without_anchor_and_ad_marks(string url, bool ok) => Assert.Equal(ok ? VerdictKind.Allowed : VerdictKind.Forbidden, Tab(Policy(new Rule(RuleKind.Page, "example.com/test?id=5", "")), url));
 
-    [Theory] [InlineData("chrome://newtab/")] [InlineData("chrome://settings")] [InlineData("file:///C:/study/lecture.pdf")] [InlineData("about:blank")] [InlineData("chrome-extension://abc/page.html")] [InlineData("")]
+    [Theory] [InlineData("chrome://newtab/")] [InlineData("chrome://settings")] [InlineData("file:///C:/study/lecture.pdf")] [InlineData("about:blank")] [InlineData("chrome-extension://abc/page.html")] [InlineData("")] [InlineData("https://consent.youtube.com/m?continue=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Dx")]
     public void Browser_pages_and_local_files_are_always_allowed(string url) => Assert.Equal(VerdictKind.Allowed, Tab(Policy(), url));
 
     [Fact] public void YouTube_channel_allows_its_videos_and_page_but_not_shorts_or_main()
@@ -68,6 +68,15 @@ public class RuleTests
         Assert.Equal(VerdictKind.Allowed, p.Judge(new AppId("code.exe", "Visual Studio Code")).Kind); Assert.Equal(VerdictKind.Forbidden, p.Judge(new AppId("code.exe", "Другая программа")).Kind);
         Assert.Equal(VerdictKind.Allowed, p.Judge(new AppId("Notepad.exe", "Notepad", "Microsoft.WindowsNotepad_8wekyb3d8bbwe")).Kind); Assert.Equal(VerdictKind.Allowed, p.Judge(new AppId("explorer.exe", "Windows")).Kind);
     }
+
+    [Fact] public void A_program_has_a_name_a_person_understands()
+    {
+        Assert.Equal("Telegram Desktop", new AppId("Telegram.exe", "Telegram Desktop").Name); Assert.Equal("tool.exe", new AppId("tool.exe").Name); Assert.Equal("Something.exe", new AppId("Something.exe", "Microsoft® Windows® Operating System").Name); Assert.Equal("Виджеты Windows", Policy().Judge(new AppId("WidgetBoard.exe", "Microsoft® Windows® Operating System")).Name);
+    }
+
+    /// <summary>Seen on the laptop during the testing: the print dialog of Windows is a program of its own.</summary>
+    [Theory] [InlineData("PrintDialog.exe", "Windows.PrintDialog_cw5n1h2txyewy")] [InlineData("SnippingTool.exe", "Microsoft.ScreenSketch_8wekyb3d8bbwe")] [InlineData("SystemSettings.exe", "windows.immersivecontrolpanel_cw5n1h2txyewy")] [InlineData("SecHealthUI.exe", "Microsoft.SecHealthUI_8wekyb3d8bbwe")]
+    public void Windows_itself_is_always_allowed(string exe, string package) => Assert.Equal(VerdictKind.Allowed, Policy().Judge(new AppId(exe, "", package)).Kind);
 
     [Fact] public void A_service_window_is_skipped() { var p = Policy(); var a = new AppId("SmartEngineHostN64.exe"); Assert.Equal(VerdictKind.Forbidden, p.Judge(a).Kind); p.Skip(a.Key); Assert.Equal(VerdictKind.Allowed, p.Judge(a).Kind); }
 

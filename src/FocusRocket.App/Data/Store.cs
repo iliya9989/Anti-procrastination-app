@@ -9,15 +9,18 @@ namespace FocusRocket.App.Data;
 /// <summary>A list the person flies with. It is also the subject of study in the statistics.</summary>
 public sealed record Subject(long Id, string Name, string Icon) { public override string ToString() => Name; }
 public sealed record StoredRule(long Id, Rule Rule);
+/// <summary>The file with data was damaged. Copy is the time of the copy that took its place, or null when there was none.</summary>
+public sealed record Restored(DateTime? Copy, string Damaged);
 
 /// <summary>One SQLite file with everything the program remembers. Points are never stored as a number: they are the sum of the flights.</summary>
 public sealed class Store : IDisposable
 {
-    const int SchemaVersion = 2, BackupsKept = 7;
+    const int SchemaVersion = 2, BackupsKept = 7, FirstTrials = 2, MoreTrials = 5;
     const string FileName = "focus-rocket.db";
     readonly SqliteConnection _db;
 
     public string Folder { get; }
+    public Restored? Restored { get; }
     public static string DefaultFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FocusRocket");
 
     /// <param name="language">For new data: the language of the interface and of the first list. By default the same as in Windows.</param>
@@ -25,18 +28,49 @@ public sealed class Store : IDisposable
     {
         Folder = folder;
         Directory.CreateDirectory(folder);
-        _db = Open(Path.Combine(folder, FileName), SqliteOpenMode.ReadWriteCreate);
+        string path = Path.Combine(folder, FileName);
+        if (OpenSound(path) is { } sound) _db = sound; else (_db, Restored) = Restore(path);
         Run("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;");
         long version = One<long>("PRAGMA user_version");
         if (version > SchemaVersion) throw new InvalidOperationException(Loc.T("crash.newer"));
         if (version == 0) Create(language ?? Loc.ForSystem());
         else if (version < SchemaVersion) Upgrade(version);
-        BackUpOncePerDay();
+        if (Setting("trials") is null) SetSetting("trials", (FlightCount() + MoreTrials).ToString()); // data from before release 0.1.3: more trial flights while the program is being tested
+        if (!File.Exists(Path.Combine(Copies, TodayCopy))) BackUpToday();
+    }
+
+    /// <summary>Opens the file and makes sure it can be read to the end. Null when it is damaged.</summary>
+    static SqliteConnection? OpenSound(string path)
+    {
+        var c = Open(path, SqliteOpenMode.ReadWriteCreate);
+        try
+        {
+            using var q = c.CreateCommand();
+            q.CommandText = "PRAGMA quick_check(1)";
+            if (q.ExecuteScalar() is "ok") return c;
+        }
+        catch (SqliteException e) when (e.SqliteErrorCode is 11 or 26) { } // damaged or not a database at all
+        c.Dispose();
+        return null;
+    }
+
+    // The damaged file is kept: perhaps something can still be read from it
+    (SqliteConnection, Restored) Restore(string path)
+    {
+        string aside = Path.Combine(Folder, $"damaged-{DateTime.Now:yyyy-MM-dd-HHmmss}.db");
+        foreach (var tail in new[] { "", "-wal", "-shm" }) if (File.Exists(path + tail)) File.Move(path + tail, aside + tail, true);
+        foreach (var copy in Directory.Exists(Copies) ? Directory.GetFiles(Copies, "focus-rocket-*.db").OrderDescending() : Enumerable.Empty<string>())
+        {
+            File.Copy(copy, path, true);
+            if (OpenSound(path) is { } sound) return (sound, new(File.GetLastWriteTime(copy), aside));
+        }
+        File.Delete(path);
+        return (Open(path, SqliteOpenMode.ReadWriteCreate), new(null, aside));
     }
 
     static SqliteConnection Open(string path, SqliteOpenMode mode)
     {
-        var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = mode, Pooling = false }.ToString());
+        var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = mode, Pooling = false, DefaultTimeout = 2 }.ToString());
         c.Open();
         return c;
     }
@@ -79,6 +113,7 @@ public sealed class Store : IDisposable
             """);
         AddSubject(new Language(language).T("lists.first"), Scene.Icons.Names[0]);
         SetSetting("language", language);
+        SetSetting("trials", FirstTrials.ToString());
         foreach (var r in Defaults.StopList) AddRule(null, r);
         Run($"PRAGMA user_version = {SchemaVersion}");
         t.Commit();
@@ -129,6 +164,10 @@ public sealed class Store : IDisposable
     public double Points() => One<double>("SELECT ifnull(sum(points), 0.0) FROM flights");
     public long FlightCount() => One<long>("SELECT count(*) FROM flights");
 
+    /// <summary>So many first flights do not break because of forbidden windows.</summary>
+    public int TrialFlights => int.TryParse(Setting("trials"), out int n) ? n : FirstTrials;
+    public bool IsTrial => FlightCount() < TrialFlights;
+
     public void SaveCurrent(FlightData d) => Run("INSERT INTO current_flight VALUES(1, $d, $a) ON CONFLICT(one) DO UPDATE SET data = $d, saved_at = $a", ("$d", JsonSerializer.Serialize(d)), ("$a", Now()));
 
     public FlightData? LoadCurrent() => One<string>("SELECT data FROM current_flight") is { } json ? JsonSerializer.Deserialize<FlightData>(json) : null;
@@ -145,6 +184,7 @@ public sealed class Store : IDisposable
         if (isNew) foreach (var (day, s) in d.SecondsByDay) Run("INSERT INTO study_days VALUES($f, $d, $s)", ("$f", d.Id.ToString()), ("$d", day), ("$s", s));
         Run("DELETE FROM current_flight");
         t.Commit();
+        if (isNew) BackUpToday();
     }
 
     /// <param name="outcome">permitted, service, pause, broken, cleared or trial.</param>
@@ -175,19 +215,30 @@ public sealed class Store : IDisposable
     public string? Setting(string key) => One<string>("SELECT value FROM settings WHERE key = $k", ("$k", key));
     public void SetSetting(string key, string value) => Run("INSERT INTO settings VALUES($k, $v) ON CONFLICT(key) DO UPDATE SET value = $v", ("$k", key), ("$v", value));
 
-    void BackUpOncePerDay()
+    /// <summary>Tries a real record. False when the disk is full, the file is taken by another program or may not be changed.</summary>
+    public bool CanSave() { try { SetSetting("checked", Now()); return true; } catch (SqliteException) { return false; } }
+
+    string Copies => Path.Combine(Folder, "backups");
+    static string TodayCopy => $"focus-rocket-{DateTime.Now:yyyy-MM-dd}.db";
+
+    /// <summary>Every flight renews the copy of the day, so nothing is lost even if the program stays open for a week. Trouble with copies is not a reason to stop.</summary>
+    void BackUpToday()
     {
-        string dir = Path.Combine(Folder, "backups"), today = Path.Combine(dir, $"focus-rocket-{DateTime.Now:yyyy-MM-dd}.db");
-        if (File.Exists(today)) return;
-        BackUp(Path.GetFileName(today));
-        foreach (var old in Directory.GetFiles(dir, "focus-rocket-*.db").OrderDescending().Skip(BackupsKept)) File.Delete(old);
+        try
+        {
+            BackUp(TodayCopy);
+            foreach (var old in Directory.GetFiles(Copies, "focus-rocket-*.db").OrderDescending().Skip(BackupsKept)) File.Delete(old);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException) { }
     }
 
+    // The new copy takes the place of the old one only when it is ready
     void BackUp(string name)
     {
-        string dir = Directory.CreateDirectory(Path.Combine(Folder, "backups")).FullName;
-        using var copy = Open(Path.Combine(dir, name), SqliteOpenMode.ReadWriteCreate);
-        _db.BackupDatabase(copy);
+        string path = Path.Combine(Directory.CreateDirectory(Copies).FullName, name), fresh = path + ".new";
+        File.Delete(fresh);
+        using (var copy = Open(fresh, SqliteOpenMode.ReadWriteCreate)) _db.BackupDatabase(copy);
+        File.Move(fresh, path, true);
     }
 
     static string Now() => DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture);

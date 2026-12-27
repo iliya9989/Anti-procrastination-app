@@ -7,6 +7,7 @@ using System.Windows.Media;
 using FocusRocket.App.Platform;
 using FocusRocket.App.Scene;
 using FocusRocket.Core;
+using Microsoft.Win32;
 
 namespace FocusRocket.App.Ui;
 
@@ -17,7 +18,7 @@ public partial class MiniWindow : Window
     readonly Controller _c;
     IntPtr _handle;
     (POINT Cursor, RECT Window)? _grab;
-    (string Text, DateTime Until)? _said;
+    (string Text, long Until)? _said;
     bool _finished;
 
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
@@ -45,18 +46,36 @@ public partial class MiniWindow : Window
             _handle = new WindowInteropHelper(this).Handle;
             Native.MakeNoActivate(_handle);
             HwndSource.FromHwnd(_handle).AddHook(Hook);
-            HotkeyWorks = Native.RegisterHotKey(_handle, HotkeyId, 0x4003, 0x08); // Ctrl + Alt + Backspace, without repeats
+            HotkeyWorks = !_c.Quiet && Native.RegisterHotKey(_handle, HotkeyId, 0x4003, 0x08); // Ctrl + Alt + Backspace, without repeats
             Place(); // the size is already known, and the window is not shown yet
         };
         Closing += (_, e) => { if (!_finished) { e.Cancel = true; Hide(); } };
-        Closed += (_, _) => Native.UnregisterHotKey(_handle, HotkeyId);
+        Closed += (_, _) => { Native.UnregisterHotKey(_handle, HotkeyId); SystemEvents.DisplaySettingsChanged -= OnScreens; };
+        SystemEvents.DisplaySettingsChanged += OnScreens;
     }
+
+    // A screen was plugged in or out: Windows may have minimised the window or left it where nobody can see it
+    void OnScreens(object? s, EventArgs e) => Dispatcher.BeginInvoke(async () =>
+    {
+        await Task.Delay(600); // Windows is still moving things
+        if (_finished || !IsVisible || _c.Quiet) return;
+        Native.ShowWindow(_handle, 4);
+        Native.GetWindowRect(_handle, out var r);
+        if (Native.Place($"{r.Left},{r.Top}") is null) Corner();
+        Bring();
+    });
 
     IntPtr Hook(IntPtr h, int message, IntPtr w, IntPtr l, ref bool handled) { if (message == HotkeyMessage) { BackAsked?.Invoke(); handled = true; } return 0; }
 
     void Place()
     {
-        if (Native.Place(_c.Store.Setting("mini")) is { } saved) { Move(saved.X, saved.Y); return; }
+        if (_c.Quiet) Move(-30000, -30000);
+        else if (Native.Place(_c.Store.Setting("mini")) is { } saved) Move(saved.X, saved.Y);
+        else Corner();
+    }
+
+    void Corner()
+    {
         var corner = new RECT(0, 0, 1, 1); // the main screen always starts at 0, 0
         var work = Native.WorkArea(Native.MonitorFromRect(ref corner, 1));
         for (int i = 0; i < 2; i++) { Native.GetWindowRect(_handle, out var r); Move(work.Right - r.Width - 24, work.Bottom - r.Height - 24); } // twice: the first move may change the scale and the size
@@ -67,7 +86,7 @@ public partial class MiniWindow : Window
     public void Bring() { Show(); Native.SetWindowPos(_handle, -1, 0, 0, 0, 0, 0x1 | 0x2 | 0x10); }
     public void CloseForGood() { _finished = true; Close(); }
     public void Hush() => _said = null;
-    public void Say(string text, double seconds) { _said = (text, DateTime.UtcNow.AddSeconds(seconds)); Refresh(); Bring(); }
+    public void Say(string text, double seconds) { _said = (text, Environment.TickCount64 + (long)(seconds * 1000)); Refresh(); Bring(); }
 
     public void Refresh()
     {
@@ -76,7 +95,7 @@ public partial class MiniWindow : Window
         bool rest = d.State == FlightState.Resting, paused = d.State == FlightState.Paused || rest, warning = d.State == FlightState.Warning;
         Time.Text = Texts.Clock(paused ? d.PauseLeft : f.RoundLeft);
         Reserve.Text = Loc.T("mini.reserve", Math.Max(0, (int)Math.Ceiling(d.ReserveLeft.TotalSeconds)));
-        if (_said is { } s && s.Until < DateTime.UtcNow) _said = null;
+        if (_said is { } s && s.Until < Environment.TickCount64) _said = null;
         Note.Text = _said?.Text ?? (f.Asleep ? Loc.T("mini.asleep") : rest ? Loc.T("mini.rest", f.Round) : paused ? Loc.T("mini.paused") : f.Technical ?? (warning ? Loc.T("mini.warning") : d.Rounds > 1 ? Loc.T(d.Trial ? "mini.roundTrial" : "mini.round", f.Round, d.Rounds) : Loc.T(d.Trial ? "mini.flyingTrial" : "mini.flying")));
         Note.Foreground = (Brush)FindResource(_said is not null || f.Technical is not null ? "Gold" : "Soft");
         Picture.Mood = paused || f.Asleep ? StripMood.Pause : warning || f.Technical is not null ? StripMood.Trouble : StripMood.Fly;

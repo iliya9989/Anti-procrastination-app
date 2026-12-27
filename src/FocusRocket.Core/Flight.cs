@@ -79,7 +79,7 @@ public sealed class Flight
         return new(d);
     }
 
-    /// <summary>The rests are already built in, so only one more pause is left for emergencies.</summary>
+    /// <summary>Every round has one pause of its own. A pause that was not used does not move to the next round.</summary>
     public static Flight StartPomodoro(long subjectId, string subject, int rounds, bool trial, DateTimeOffset now)
     {
         var f = Start(subjectId, subject, rounds * RoundMinutes, trial, now);
@@ -219,6 +219,7 @@ public sealed class Flight
     {
         if (Data.State is not (FlightState.Paused or FlightState.Resting)) return;
         var ended = Data.State == FlightState.Resting ? FlightEvent.RestEnded : FlightEvent.PauseEnded;
+        if (ended == FlightEvent.RestEnded) Data.PausesLeft = 1;
         Data.PauseLeft = TimeSpan.Zero; Data.State = FlightState.Flying; Data.CountdownLeft = TimeSpan.Zero; Data.ClearedAgo = LongAgo;
         _gap = LongAgo; _badFor = TimeSpan.Zero;
         Raise(ended);

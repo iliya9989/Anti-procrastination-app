@@ -10,12 +10,15 @@ namespace FocusRocket.Tests;
 /// <summary>Starts the real program with its own data folder and presses its buttons the way a person does.</summary>
 sealed class AppDriver : IDisposable
 {
-    static readonly string Root = FindRoot();
+    public static readonly string Root = FindRoot();
     static string FindRoot() { var d = new DirectoryInfo(AppContext.BaseDirectory); while (!File.Exists(Path.Combine(d!.FullName, "FocusRocket.sln"))) d = d.Parent; return d.FullName; }
     /// <summary>Another build can be tried through FOCUS_ROCKET_EXE.</summary>
     static string Exe => Environment.GetEnvironmentVariable("FOCUS_ROCKET_EXE") ?? Path.Combine(Root, "src", "FocusRocket.App", "bin", "Debug", "net10.0-windows", "FocusRocket.exe");
 
     public string Data { get; } = Path.Combine(Path.GetTempPath(), "focus-rocket-screen-" + Guid.NewGuid().ToString("N"));
+    AppDriver(string data, string args) { Data = data; _args = args; Launch(); }
+    /// <summary>A flight nobody sees: the mini window is far away from the screens, the keys are not taken.</summary>
+    public static AppDriver OutOfSight(int port, Action<Store> prepare) { string data = Path.Combine(Path.GetTempPath(), "focus-rocket-long-" + Guid.NewGuid().ToString("N")); using (var s = new Store(data, "ru")) prepare(s); return new(data, $"--speed 1 --only 4 --mute --quiet --port {port}"); }
     readonly string _args;
 
     // A stopped run could not clean up after itself
@@ -53,17 +56,22 @@ sealed class AppDriver : IDisposable
 
     public string Text(string id, double seconds = 8) => Wait(() => Find(ById(id)), id, seconds).Current.Name.Replace('\u00A0', ' ');
     public bool Has(string id) => Find(ById(id)) is not null;
+    /// <summary>What is written there at this moment, or null.</summary>
+    public string? Now(string id) { try { return Find(ById(id))?.Current.Name.Replace('\u00A0', ' '); } catch (ElementNotAvailableException) { return null; } }
     /// <summary>Everything a person can read in the windows of the program.</summary>
     public static List<string> AllTexts() => [.. Windows().SelectMany(w => w.FindAll(TreeScope.Subtree, System.Windows.Automation.Condition.TrueCondition).Cast<AutomationElement>()).Where(e => !e.Current.IsOffscreen).SelectMany(e => new[] { e.Current.Name, e.Current.HelpText, e.TryGetCurrentPattern(ValuePattern.Pattern, out var v) ? ((ValuePattern)v).Current.Value : "" }).Where(t => t.Length > 0).Distinct()];
     public bool Shows(string name) => Find(ByName(name)) is not null;
+
+    /// <summary>Everything that can be pressed now.</summary>
+    public static List<AutomationElement> Pressable(params string[] skip) => [.. FindAll(new OrCondition(new PropertyCondition(AutomationElement.IsInvokePatternAvailableProperty, true), new PropertyCondition(AutomationElement.IsSelectionItemPatternAvailableProperty, true))).Where(e => e.Current.IsEnabled && !skip.Contains(e.Current.Name))];
+    public static void Press(AutomationElement e) { if ((bool)e.GetCurrentPropertyValue(AutomationElement.IsInvokePatternAvailableProperty)) ((InvokePattern)e.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); else ((SelectionItemPattern)e.GetCurrentPattern(SelectionItemPattern.Pattern)).Select(); }
 
     static bool CanPress(AutomationElement e) => (bool)e.GetCurrentPropertyValue(AutomationElement.IsInvokePatternAvailableProperty) || (bool)e.GetCurrentPropertyValue(AutomationElement.IsSelectionItemPatternAvailableProperty);
 
     /// <summary>Presses what has this name; when several things have it, the first that can be pressed.</summary>
     public void Click(string nameOrId)
     {
-        var e = Wait(() => FindAll(new OrCondition(ById(nameOrId), ByName(nameOrId))).Select(Pressable).FirstOrDefault(x => x is not null), "something to press: " + nameOrId);
-        if ((bool)e.GetCurrentPropertyValue(AutomationElement.IsInvokePatternAvailableProperty)) ((InvokePattern)e.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); else ((SelectionItemPattern)e.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        Press(Wait(() => FindAll(new OrCondition(ById(nameOrId), ByName(nameOrId))).Select(Pressable).FirstOrDefault(x => x is not null), "something to press: " + nameOrId));
         static AutomationElement? Pressable(AutomationElement? e) { for (int i = 0; e is not null && i < 4; i++) { if (CanPress(e)) return e; e = TreeWalker.ControlViewWalker.GetParent(e); } return null; }
     }
 
@@ -75,7 +83,19 @@ sealed class AppDriver : IDisposable
     /// <summary>What Windows sends when the hotkey is pressed. The keyboard itself is left to the person.</summary>
     public static void Hotkey() => PostMessageW(Handle("Focus Rocket: полёт"), 0x0312, 1, 0);
 
-    public static void CloseWindow(string title) => PostMessageW(Handle(title), 0x0010, 0, 0);
+    public static void CloseWindow(string title) => CloseWindow(Handle(title));
+    public static void CloseWindow(IntPtr h) => PostMessageW(h, 0x0010, 0, 0);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr FindWindowW(string? name, string title);
+    /// <summary>What Windows says when the laptop falls asleep (4) and wakes up (0x12).</summary>
+    public static void Power(int what) { IntPtr h = Running().Select(p => FindWindowW(null, "Focus Rocket power " + p.Id)).First(x => x != 0); PostMessageW(h, 0x218, what, 0); }
+
+    /// <summary>What Windows says to every program when a screen is plugged in or out.</summary>
+    public static void ScreensChanged()
+    {
+        var ids = Running().Select(p => (uint)p.Id).ToHashSet();
+        Native.EnumWindows((h, _) => { Native.GetWindowThreadProcessId(h, out uint pid); if (ids.Contains(pid) && Native.ClassName(h).StartsWith(".NET-BroadcastEventWindow")) PostMessageW(h, 0x7E, 32, 0); return true; }, 0);
+    }
 
     public static IntPtr Handle(string title) => Windows().FirstOrDefault(w => w.Current.Name == title) is { } e ? e.Current.NativeWindowHandle : 0;
 

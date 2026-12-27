@@ -12,6 +12,9 @@ public sealed record AppId(string Exe, string Product = "", string Package = "")
 {
     public string Key => Package.Length > 0 ? "pkg:" + Package : Product.Length > 0 ? $"{Exe}|{Product}" : Exe;
 
+    /// <summary>For the person. Parts of Windows often call themselves just «Windows», and that would tell nothing.</summary>
+    public string Name => Exe.ToLowerInvariant() is "widgetboard.exe" or "widgets.exe" ? Loc.T("name.widgets") : Product.Length == 0 || Product.EndsWith("Operating System", StringComparison.Ordinal) ? Exe : Product;
+
     public bool Is(string key)
     {
         if (key.StartsWith("pkg:", StringComparison.Ordinal)) return Package.Equals(key[4..], StringComparison.OrdinalIgnoreCase);
@@ -41,13 +44,14 @@ public sealed record Verdict(VerdictKind Kind, string Key = "", string Name = ""
 /// <summary>Decides what may be on the screen: the subject's white list, permissions given during the flight, the stop list.</summary>
 public sealed class AccessPolicy(IEnumerable<Rule> whiteList, IEnumerable<Rule> stopList, IEnumerable<string>? serviceWindows = null)
 {
-    // Windows itself: desktop, taskbar, Start, Explorer, settings, dialogs
+    // Windows itself: desktop, taskbar, Start, Explorer, settings, dialogs, printing, help for people who see or hear badly
     static readonly HashSet<string> WindowsApps = new(StringComparer.OrdinalIgnoreCase)
     {
         "explorer.exe", "ShellExperienceHost.exe", "StartMenuExperienceHost.exe", "SearchHost.exe", "SearchApp.exe", "TextInputHost.exe", "LockApp.exe",
         "LogonUI.exe", "SystemSettings.exe", "Taskmgr.exe", "consent.exe", "CredentialUIBroker.exe", "ApplicationFrameHost.exe", "dwm.exe", "OpenWith.exe",
         "PickerHost.exe", "rundll32.exe", "control.exe", "msiexec.exe", "WerFault.exe", "SnippingTool.exe", "ScreenClippingHost.exe", "SndVol.exe",
-        "ShellHost.exe", "SystemSettingsAdminFlows.exe", "SecurityHealthHost.exe", "sihost.exe", "Magnify.exe", "osk.exe",
+        "ShellHost.exe", "SystemSettingsAdminFlows.exe", "SecurityHealthHost.exe", "SecHealthUI.exe", "smartscreen.exe", "sihost.exe", "PrintDialog.exe", "splwow64.exe",
+        "Magnify.exe", "osk.exe", "Narrator.exe", "LiveCaptions.exe", "VoiceAccess.exe",
     };
 
     readonly List<Rule> _white = [.. whiteList];
@@ -62,7 +66,7 @@ public sealed class AccessPolicy(IEnumerable<Rule> whiteList, IEnumerable<Rule> 
     public Verdict Judge(AppId app)
     {
         if (WindowsApps.Contains(app.Exe) || _service.Any(app.Is) || _white.Any(r => r.Kind == RuleKind.App && app.Is(r.Value))) return Verdict.Allowed;
-        string name = app.Product.Length > 0 ? app.Product : app.Exe;
+        string name = app.Name;
         bool stop = _stop.Any(r => r.Kind == RuleKind.App && app.Is(r.Value));
         return new(VerdictKind.Forbidden, "app:" + app.Key, name, Loc.T(stop ? "why.stop" : "why.app"), new Rule(RuleKind.App, app.Key, name), stop);
     }
@@ -70,6 +74,7 @@ public sealed class AccessPolicy(IEnumerable<Rule> whiteList, IEnumerable<Rule> 
     public Verdict Judge(TabInfo tab)
     {
         if (IsBrowserPage(tab.Url) || WebAddress.Parse(tab.Url) is not { } a) return Verdict.Allowed;
+        if (a.Host is "consent.youtube.com" or "consent.google.com") return Verdict.Allowed; // the question about cookies stands before the page itself
         if (_white.Any(r => Covers(r, a))) return Verdict.Allowed;
         var yt = YouTubePage.From(a);
         bool stop = _stop.Any(r => Covers(r, a));

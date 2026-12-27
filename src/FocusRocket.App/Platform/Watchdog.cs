@@ -18,19 +18,19 @@ static class Watchdog
     public static void Watch(string[] a)
     {
         int restarts = int.Parse(a[3]);
-        var started = DateTime.UtcNow;
+        var watched = Stopwatch.StartNew();
         Data.Store.TryCurrentFlight(a[2], out string? flight);
         bool Over() => Data.Store.TryCurrentFlight(a[2], out string? now) && (now is null || flight is not null && now != flight);
         try
         {
             using var p = Process.GetProcessById(int.Parse(a[1]));
-            started = p.StartTime.ToUniversalTime();
             while (!p.WaitForExit(3000)) if (Over()) return;
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException) { } // it is already gone
         if (Over()) return;
+        if (Native.ShuttingDown) return; // the flight waits for the next start of the laptop, a new window would only hold Windows back
         // A program that falls right after every start must not be restarted forever
-        restarts = DateTime.UtcNow - started < TimeSpan.FromMinutes(1) ? restarts + 1 : 1;
+        restarts = watched.Elapsed < TimeSpan.FromMinutes(1) ? restarts + 1 : 1;
         if (restarts > 5) return;
         Run("--resume", a[2], restarts.ToString());
     }

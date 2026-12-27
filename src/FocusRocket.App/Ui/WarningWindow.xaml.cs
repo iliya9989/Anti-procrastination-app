@@ -3,6 +3,7 @@ using System.Windows.Interop;
 using System.Windows.Threading;
 using FocusRocket.App.Platform;
 using FocusRocket.Core;
+using Microsoft.Win32;
 
 namespace FocusRocket.App.Ui;
 
@@ -34,7 +35,12 @@ public partial class WarningWindow : Window
         SourceInitialized += (_, _) => { _handle = new WindowInteropHelper(this).Handle; Native.MakeNoActivate(_handle); };
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(Place, DispatcherPriority.Loaded);
         SizeChanged += (_, _) => Place();
+        SystemEvents.DisplaySettingsChanged += OnScreens;
+        Closed += (_, _) => SystemEvents.DisplaySettingsChanged -= OnScreens;
     }
+
+    // A screen was plugged in or out: the forbidden window is now somewhere else, and the warning follows it
+    void OnScreens(object? s, EventArgs e) => Dispatcher.BeginInvoke(async () => { await Task.Delay(600); if (IsVisible) Appear(); });
 
     public void Appear()
     {
@@ -71,5 +77,5 @@ public partial class WarningWindow : Window
     void OnBack(object s, RoutedEventArgs e) => _c.BackToStudy();
     void OnPause(object s, RoutedEventArgs e) => PauseAsked?.Invoke();
     void OnPermit(object s, RoutedEventArgs e) => _c.Permit(((Row)((FrameworkElement)s).DataContext).Key);
-    void OnService(object s, RoutedEventArgs e) => _c.MarkAsService(((Row)((FrameworkElement)s).DataContext).Key);
+    void OnService(object s, RoutedEventArgs e) { var r = (Row)((FrameworkElement)s).DataContext; _c.MarkAsService(r.Key, r.Name); }
 }

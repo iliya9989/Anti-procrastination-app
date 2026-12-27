@@ -29,6 +29,14 @@ public class JudgeTests
         Assert.Equal(1, Assert.Single(s.Findings).Windows[0].Window.Handle);
     }
     [Fact] public void Incognito_is_forbidden() => Assert.Contains("инкогнито", Assert.Single(ScreenJudge.Judge([Win(Chrome, "Secret - Google Chrome", 640, 480)], On(Tab("https://wikipedia.org", "Other")), true, Policy).Findings).Violator.Why);
+    [Fact] public void Incognito_over_an_ordinary_window_of_the_same_size_is_noticed()
+    {
+        // Both are maximized, and the ordinary one with the allowed page is covered completely
+        var s = ScreenJudge.Judge([Win(Chrome, "Secret - Google Chrome (Incognito)"), Win(Chrome, "Интеграл — Википедия - Google Chrome", seen: false, id: 2)], On(Tab("https://ru.wikipedia.org/wiki/1", "Интеграл — Википедия")), true, Policy);
+        Assert.Contains("инкогнито", Assert.Single(s.Findings).Violator.Why); Assert.Equal(1, s.Findings[0].Windows[0].Window.Handle);
+    }
+    [Fact] public void A_title_that_is_late_for_a_moment_does_no_harm() { var s = ScreenJudge.Judge([Win(Chrome, "Старая страница - Google Chrome")], On(Tab("https://wikipedia.org", "Новая страница")), true, Policy); Assert.Empty(s.Findings); Assert.Single(s.Allowed); }
+    [Fact] public void A_page_installed_as_an_app_has_its_own_name_in_the_title() => Assert.Equal("site:reddit.com", Assert.Single(ScreenJudge.Judge([Win(Chrome, "Reddit - Главная лента", 500, 400)], On(Tab("https://reddit.com", "Главная лента", 480, 360)), true, Policy).Findings).Violator.Key);
     [Fact] public void Lost_link_stops_the_timer_but_a_missing_extension_is_a_violation()
     {
         var lost = ScreenJudge.Judge([Win(Chrome, "x")], ChromeScreen.Off, true, Policy); Assert.NotNull(lost.Technical); Assert.Empty(lost.Findings);
@@ -128,6 +136,6 @@ public sealed class StoreTests : IDisposable
 
 public class SoundTests
 {
-    [Theory] [InlineData(Signal.Arrived)] [InlineData(Signal.Warning)] [InlineData(Signal.Broken)] [InlineData(Signal.Rest)] [InlineData(Signal.Back)]
-    public void Signals_are_real_sound(Signal s) { var w = Sounds.Render(s, .5); Assert.Equal("RIFF", Encoding.ASCII.GetString(w, 0, 4)); Assert.InRange(w.Length, 44100, 44100 * 4); Assert.True(Enumerable.Range(0, (w.Length - 44) / 2).Max(i => Math.Abs((int)BitConverter.ToInt16(w, 44 + i * 2))) > 2000); }
+    [Theory] [InlineData(Signal.Arrived)] [InlineData(Signal.Warning)] [InlineData(Signal.Broken)] [InlineData(Signal.Rest)] [InlineData(Signal.Back)] [InlineData(Signal.Launch)]
+    public void Signals_are_real_sound(Signal s) { var w = Sounds.Render(s, .5); Assert.Equal("RIFF", Encoding.ASCII.GetString(w, 0, 4)); Assert.InRange(w.Length, 44100, 44100 * 5); Assert.True(Enumerable.Range(0, (w.Length - 44) / 2).Max(i => Math.Abs((int)BitConverter.ToInt16(w, 44 + i * 2))) > 2000); }
 }

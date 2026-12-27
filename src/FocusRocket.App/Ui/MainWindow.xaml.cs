@@ -19,13 +19,16 @@ public partial class MainWindow : Window
     /// <summary>A window found before the start and what to do with it.</summary>
     sealed class ExtraWindow(Finding finding) : INotifyPropertyChanged
     {
+        static int _number;
         bool _keep;
         public Finding Finding { get; } = finding;
+        /// <summary>The two buttons of one row. A name of their own, because buttons of two rows in one group would switch each other forever.</summary>
+        public string Group { get; } = "extra" + Interlocked.Increment(ref _number);
         public string Key => Finding.Violator.Key;
         public string Name => Finding.Violator.Name;
         public string Why => Finding.Violator.OnStop ? Loc.T("why.stopShort") : Finding.Violator.Why;
         public Visibility KeepVisible => Finding.Add is null ? Visibility.Collapsed : Visibility.Visible;
-        public bool Keep { get => _keep; set { _keep = value; PropertyChanged?.Invoke(this, new(null)); Changed?.Invoke(); } }
+        public bool Keep { get => _keep; set { if (_keep == value) return; _keep = value; PropertyChanged?.Invoke(this, new(null)); Changed?.Invoke(); } }
         public bool Hide { get => !_keep; set => Keep = !value; }
         public event PropertyChangedEventHandler? PropertyChanged;
         public event Action? Changed;
@@ -35,10 +38,14 @@ public partial class MainWindow : Window
     readonly Controller _c;
     readonly DispatcherTimer _checking = new() { Interval = TimeSpan.FromMilliseconds(400) };
     readonly List<ExtraWindow> _extra = [];
+    /// <summary>What was permitted during the flight. A class and not a record: see RuleItem.</summary>
+    sealed class PermitItem(Rule rule) { public Rule Rule { get; } = rule; public string Title => Rule.Title; public override string ToString() => Title; }
+
     List<Rule> _permits = [];
     FlightResult? _result;
-    int _rounds = 4;
-    bool _own, _ready, _switching;
+    int _rounds = 4, _tries;
+    bool _own, _ready, _switching, _saves;
+    (Size Full, Size Given)? _shrunk; // the window had to shrink for a small screen: the size it had before and the size it got
     Action<string?>? _answer;
 
     /// <summary>The take-off animation is over and the flight has begun.</summary>
@@ -57,6 +64,8 @@ public partial class MainWindow : Window
             Fit();
         };
         Closing += (_, _) => { Rename(); RememberPlace(); };
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnScreens;
+        Closed += (_, _) => Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnScreens;
         HomePage.SizeChanged += (_, _) => PlaceGoal();
         _checking.Tick += (_, _) => RefreshCheck();
         BuildLanguages();
@@ -67,7 +76,10 @@ public partial class MainWindow : Window
         ShowHome();
     }
 
-    /// <summary>On the laptop's own screen the whole window has to fit above the taskbar.</summary>
+    // A screen was plugged in or out, and the one that is left may be smaller
+    void OnScreens(object? s, EventArgs e) => Dispatcher.BeginInvoke(async () => { await Task.Delay(600); if (IsVisible && _c.Flight is null) Fit(); });
+
+    /// <summary>On the laptop's own screen the whole window has to fit above the taskbar. Otherwise it keeps the size the person gave it.</summary>
     void Fit()
     {
         IntPtr h = new WindowInteropHelper(this).Handle;
@@ -75,7 +87,11 @@ public partial class MainWindow : Window
         IntPtr monitor = Native.MonitorFromWindow(h, 2);
         var work = Native.WorkArea(monitor);
         double k = Native.ScaleOf(monitor);
-        Width = Math.Clamp(work.Width / k, MinWidth, 1216); Height = Math.Clamp(work.Height / k, MinHeight, 800);
+        var now = ActualWidth > 0 ? new Size(ActualWidth, ActualHeight) : new Size(Width, Height);
+        // A window that was shrunk gets its size back when there is room again, unless the person has chosen another size since then
+        var want = _shrunk is { } s && Math.Abs(s.Given.Width - now.Width) < 2 && Math.Abs(s.Given.Height - now.Height) < 2 ? s.Full : now;
+        Width = Math.Max(MinWidth, Math.Min(want.Width, work.Width / k)); Height = Math.Max(MinHeight, Math.Min(want.Height, work.Height / k));
+        _shrunk = Width < want.Width || Height < want.Height ? (want, new(Width, Height)) : null;
         Native.GetWindowRect(h, out var r);
         int x = Math.Max(work.Left, Math.Min(r.Left, work.Right - r.Width)), y = Math.Max(work.Top, Math.Min(r.Top, work.Bottom - r.Height));
         Native.SetWindowPos(h, 0, x, y, 0, 0, 0x1 | 0x4 | 0x10);
@@ -175,12 +191,12 @@ public partial class MainWindow : Window
     {
         if (!_ready) return;
         double points = _c.Store.Points();
-        long flown = _c.Store.FlightCount();
+        long flown = _c.Store.FlightCount(); int trials = _c.Store.TrialFlights;
         PlanText.Inlines.Clear();
-        PlanText.Inlines.Add(new Run((Pomodoro ? Loc.N("plan.pomodoro", _rounds) : Loc.N("plan.pauses", Flight.PausesFor(Minutes))) + " ") { FontWeight = FontWeights.ExtraBold, Foreground = (Brush)FindResource("Light") });
-        if (Pomodoro && _rounds > 1) PlanText.Inlines.Add(Loc.T("plan.whole", Texts.Duration(Flight.WholePomodoro(_rounds))) + " ");
+        PlanText.Inlines.Add(new Run((Pomodoro && _rounds > 1 ? Loc.N("plan.pomodoro", _rounds) : Loc.N("plan.pauses", Flight.PausesFor(Minutes))) + " ") { FontWeight = FontWeights.ExtraBold, Foreground = (Brush)FindResource("Light") });
+        if (Pomodoro && _rounds > 1) PlanText.Inlines.Add(Loc.T("plan.roundPause") + " " + Loc.T("plan.whole", Texts.Duration(Flight.WholePomodoro(_rounds))) + " ");
         PlanText.Inlines.Add(Route.Forecast(points, Minutes));
-        if (flown < Controller.TrialFlights) PlanText.Inlines.Add(new Run(" " + Loc.T("plan.trial", flown + 1, Controller.TrialFlights)) { Foreground = (Brush)FindResource("Gold") });
+        if (flown < trials) PlanText.Inlines.Add(new Run(" " + Loc.T("plan.trial", flown + 1, trials)) { Foreground = (Brush)FindResource("Gold") });
         SetScene(points, points + Minutes);
 
         MinutesPanel.Visibility = Pomodoro ? Visibility.Collapsed : Visibility.Visible; RoundsPanel.Visibility = Pomodoro ? Visibility.Visible : Visibility.Collapsed;
@@ -217,11 +233,13 @@ public partial class MainWindow : Window
         Keyboard.ClearFocus();
         _extra.Clear(); ExtraList.ItemsSource = null;
         _c.Chrome.Watch(true);
-        bool trial = _c.Store.FlightCount() < Controller.TrialFlights;
+        bool trial = _c.Store.IsTrial;
         CheckTrial.Text = trial ? Loc.T("check.trial") : "";
         CheckTrial.Visibility = trial ? Visibility.Visible : Visibility.Collapsed;
         await Task.Delay(200); // Chrome answers in a moment, and until then its windows look unknown
         StartButton.IsEnabled = true;
+        if (!HomePage.IsVisible) { _c.Chrome.Watch(false); return; } // the person has already gone to another page
+        _saves = _c.Store.CanSave(); _tries = 0;
         RefreshCheck();
         CheckShade.Visibility = Visibility.Visible;
         _checking.Start();
@@ -236,9 +254,14 @@ public partial class MainWindow : Window
         CheckIcon.Icon = subject.Icon;
         bool linked = _c.Chrome.Connected;
         CheckChrome.Text = Loc.T(linked ? "check.linked" : "check.unlinked");
-        ChromeMark.Fill = (Brush)FindResource(linked ? "Teal" : "Gold"); ChromeMark.Data = Geometry.Parse(linked ? "M1,5h2v2h-2z M3,7h2v2h-2z M5,5h2v2h-2z M7,3h2v2h-2z M9,1h2v2h-2z" : "M4,0h3v7h-3z M4,8h3v3h-3z");
+        ChromeMark.Fill = (Brush)FindResource(linked ? "Teal" : "Gold"); ChromeMark.Data = Geometry.Parse(linked ? Tick : Alarm);
         ChromeHelp.Visibility = linked ? Visibility.Collapsed : Visibility.Visible;
         if (linked && DialogShade.Visibility == Visibility.Visible && DialogTitle.Text == Loc.T("help.title")) Answer(null);
+
+        if (!_saves && ++_tries % 5 == 0) _saves = _c.Store.CanSave(); // perhaps there is room on the disk again
+        CheckSave.Text = Loc.T(_saves ? "check.saves" : "check.notSaved");
+        SaveMark.Fill = (Brush)FindResource(_saves ? "Teal" : "Gold"); SaveMark.Data = Geometry.Parse(_saves ? Tick : Alarm);
+        FlyButton.IsEnabled = _saves;
 
         var found = _c.LookBeforeStart(subject.Id).Findings;
         bool same = found.Select(f => f.Violator.Key).ToHashSet().SetEquals(_extra.Select(x => x.Key));
@@ -253,6 +276,7 @@ public partial class MainWindow : Window
         SetFlyText();
     }
 
+    const string Tick = "M1,5h2v2h-2z M3,7h2v2h-2z M5,5h2v2h-2z M7,3h2v2h-2z M9,1h2v2h-2z", Alarm = "M4,0h3v7h-3z M4,8h3v3h-3z"; // the marks of the check, in whole pixels
     static string Apps(int n) => Loc.N("count.apps", n);
     static string Sites(int n) => Loc.N("count.sites", n);
     void SetFlyText() => FlyButton.Content = Loc.T(_extra.Exists(x => !x.Keep) ? "check.hideAndFly" : "check.fly");
@@ -263,6 +287,7 @@ public partial class MainWindow : Window
     {
         if (Chosen is not { } subject) return;
         CloseCheck();
+        Show(HomePage);
         var fresh = _c.LookBeforeStart(subject.Id).Findings;
         foreach (var x in _extra)
         {
@@ -272,6 +297,7 @@ public partial class MainWindow : Window
         int minutes = Minutes, rounds = Pomodoro ? _rounds : 0;
         RememberPlan();
         WayTitle.Text = Loc.T("home.lift");
+        _c.Sounds.Play(Signal.Launch);
         Dock.Visibility = Nav.Visibility = Languages.Visibility = Goal.Visibility = Visibility.Collapsed;
         Space.Boost();
         await Task.Delay(SystemParameters.ClientAreaAnimation ? 2300 : 300);
@@ -289,9 +315,26 @@ public partial class MainWindow : Window
         Nav.Visibility = Languages.Visibility = Visibility.Visible;
         FillResult(r);
         SetScene(r.After, null);
-        // Appears over other windows but does not take the keyboard from the program the person is in
-        if (!IsVisible) { Fit(); ShowActivated = false; Show(); ShowActivated = true; }
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Appear();
+    }
+
+    /// <summary>
+    /// Leaves the screen for the time of a flight. Windows itself hides the window and not WPF: WPF refuses to bring
+    /// back a maximized window without giving it the keyboard, and Windows can do it.
+    /// </summary>
+    public void Vanish()
+    {
+        Everything.Visibility = Visibility.Collapsed; // the scene stops as well
+        if (new WindowInteropHelper(this).Handle is var h and not 0) Native.ShowWindow(h, 0);
+    }
+
+    /// <summary>Comes back as large as it was, over other windows, but does not take the keyboard from the program the person is in.</summary>
+    void Appear()
+    {
+        Everything.Visibility = Visibility.Visible;
+        if (!IsVisible) { ShowActivated = false; Show(); ShowActivated = true; } // the first time: the program has just come back after a failure
+        else { Fit(); Native.ShowWindow(new WindowInteropHelper(this).Handle, 8); }
+        if (WindowState == WindowState.Minimized) { ShowActivated = false; WindowState = WindowState.Normal; ShowActivated = true; }
         Topmost = true; Topmost = false;
     }
 
@@ -311,10 +354,11 @@ public partial class MainWindow : Window
         ResultWay.Text = r.Arrived ? Loc.T("result.way", Km(r.Before), Km(r.After)) : Loc.T("result.fallback", Km(r.Before + r.Minutes), Km(r.After));
         var passed = Route.Stops.Where(x => x.Points > r.Before && x.Points <= r.After).Select(x => x.Name).ToList();
         ResultNote.Text = passed.Count > 0 ? Loc.T("result.stops", string.Join(Loc.T("common.sep"), passed)) : r.Arrived ? "" : Loc.T("result.past");
-        PermitList.ItemsSource = _permits.ToList();
+        ShowPermits();
     }
 
-    void Settle(object s, Action<Rule>? put) { if (((FrameworkElement)s).DataContext is not Rule rule) return; put?.Invoke(rule); _permits.Remove(rule); PermitList.ItemsSource = _permits.ToList(); }
+    void ShowPermits() => PermitList.ItemsSource = _permits.Select(r => new PermitItem(r)).ToList();
+    void Settle(object s, Action<Rule>? put) { if (((FrameworkElement)s).DataContext is not PermitItem { Rule: var rule }) return; put?.Invoke(rule); _permits.Remove(rule); ShowPermits(); }
     void OnPermitToWhite(object s, RoutedEventArgs e) => Settle(s, r => _c.Store.AddRule(_result!.SubjectId, r));
     void OnPermitToStop(object s, RoutedEventArgs e) => Settle(s, r => _c.Store.AddRule(null, r));
     void OnPermitForget(object s, RoutedEventArgs e) => Settle(s, null);

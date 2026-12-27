@@ -28,10 +28,12 @@ public class PomodoroTests
 
     [Fact] public void A_rest_can_be_ended_earlier() { var (f, log) = New(2); Run(f, 26); f.EndPause(); Assert.Equal(FlightState.Flying, f.Data.State); Assert.Equal(FlightEvent.RestEnded, log[^1]); Run(f, 25); Assert.Equal(FlightState.Arrived, f.Data.State); Assert.Equal(50, f.Points, 6); }
 
-    [Fact] public void One_pause_is_left_for_emergencies_and_does_not_move_the_rounds()
+    [Fact] public void Every_round_has_one_pause_of_its_own()
     {
-        var (f, _) = New(8); Assert.Equal(1, f.Data.PausesLeft); Run(f, 10); Assert.True(f.TryPause()); Run(f, 5); Assert.Equal((FlightState.Flying, 1, 15.0), (f.Data.State, f.Round, f.RoundLeft.TotalMinutes)); Assert.False(f.TryPause());
-        Run(f, 15); Assert.Equal(FlightState.Resting, f.Data.State); Assert.False(f.TryPause());
+        var (f, _) = New(3); Assert.Equal(1, f.Data.PausesLeft); Run(f, 10); Assert.True(f.TryPause()); Run(f, 5); Assert.Equal((FlightState.Flying, 1, 15.0), (f.Data.State, f.Round, f.RoundLeft.TotalMinutes)); Assert.False(f.TryPause()); // the round is as long as before
+        Run(f, 15); Assert.Equal(FlightState.Resting, f.Data.State); Assert.False(f.TryPause()); Run(f, 5); Assert.Equal((2, 1), (f.Round, f.Data.PausesLeft));
+        Run(f, 25); f.EndPause(); Assert.Equal((3, 1), (f.Round, f.Data.PausesLeft)); // not used in the second round and not saved up
+        Assert.True(f.TryPause()); Assert.False(f.TryPause()); Run(f, 30); Assert.Equal(FlightState.Arrived, f.Data.State); Assert.Equal(75, f.Points, 6);
     }
 
     [Fact] public void A_long_step_does_not_jump_over_the_rest() { var (f, _) = New(2); Run(f, 20); f.Tick(TimeSpan.FromMinutes(12), Day); Assert.Equal((FlightState.Resting, 25.0, 5.0), (f.Data.State, f.Data.Studied.TotalMinutes, f.Data.PauseLeft.TotalMinutes)); }

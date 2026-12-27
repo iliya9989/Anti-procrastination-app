@@ -4,13 +4,14 @@ using FocusRocket.Core;
 
 namespace FocusRocket.App.Platform;
 
-/// <summary>A window that a person can see right now.</summary>
+/// <summary>A window that a person can see right now. Windows of Chrome are here also when they are covered or minimised: see ScreenJudge.</summary>
 /// <param name="Noticeable">Active, or at least 300 × 200 points of it are not covered.</param>
 public sealed record SeenWindow(IntPtr Handle, AppId App, string Title, string ClassName, RECT Bounds, IntPtr Monitor, double Scale, bool Active, bool Noticeable, bool Topmost)
 {
     public uint Process { get; init; }
     /// <summary>A dialog, a menu or a hint that belongs to another visible window.</summary>
     public bool Owned { get; init; }
+    public bool Minimised { get; init; }
 }
 
 /// <summary>
@@ -30,8 +31,8 @@ public sealed class WindowWatcher
         var seen = new List<SeenWindow>();
         Native.EnumWindows((h, _) =>
         {
-            if (!Native.IsWindowVisible(h) || Native.IsIconic(h)) return true;
-            if (Native.DwmGetInt(h, 14, out int cloaked, 4) == 0 && cloaked != 0) return true; // another virtual desktop or a sleeping Store app
+            if (!Native.IsWindowVisible(h)) return true;
+            if (Native.IsIconic(h) || Native.DwmGetInt(h, 14, out int cloaked, 4) == 0 && cloaked != 0) { Unseen(h); return true; } // minimised, on another virtual desktop or a sleeping Store app
             if (Native.DwmGetRect(h, 9, out RECT r, 16) != 0) Native.GetWindowRect(h, out r);
             if (r.IsEmpty) return true;
             Native.GetWindowThreadProcessId(h, out uint pid);
@@ -42,7 +43,8 @@ public sealed class WindowWatcher
             foreach (var c in covers) { if (pieces.Count == 0) break; pieces = Subtract(pieces, c); }
             if (Covers(h)) covers.Add(r);
             // Click-through overlays are not windows a person can use
-            if (pieces.Count == 0 || (Native.GetWindowLongPtrW(h, -20) & 0x20) != 0) return true;
+            if (pieces.Count == 0) { Unseen(h); return true; }
+            if ((Native.GetWindowLongPtrW(h, -20) & 0x20) != 0) return true;
 
             string cls = Native.ClassName(h);
             if (cls == "ApplicationFrameWindow") pid = StoreAppProcess(h, pid);
@@ -58,6 +60,18 @@ public sealed class WindowWatcher
             return true;
         }, IntPtr.Zero);
         return seen;
+
+        void Unseen(IntPtr h)
+        {
+            if (Native.ClassName(h) != "Chrome_WidgetWin_1") return;
+            Native.GetWindowThreadProcessId(h, out uint pid);
+            if (isOwn?.Invoke(h) ?? pid == ownProcess) return;
+            var app = AppOf(pid);
+            if (!ScreenJudge.IsChrome(app)) return; // many other programs are built on the same engine
+            Native.GetWindowRect(h, out var r);
+            var monitor = Native.MonitorFromWindow(h, 2);
+            seen.Add(new(h, app, Native.Title(h), "Chrome_WidgetWin_1", r, monitor, Native.ScaleOf(monitor), false, false, false) { Process = pid, Owned = Native.GetAncestor(h, 3) != h, Minimised = Native.IsIconic(h) });
+        }
     }
 
     // Transparent overlays (graphics card, laptop utilities) lie above everything but hide nothing
@@ -99,8 +113,24 @@ public sealed class WindowWatcher
         finally { Native.CloseHandle(p); }
     }
 
-    /// <summary>The program behind a process, for the list editor.</summary>
-    public static AppId AppOfProcess(uint pid)
+    /// <summary>Programs that have a window now, also a minimised one: for the list editor.</summary>
+    public static List<AppId> OpenApps()
+    {
+        var pids = new HashSet<uint>();
+        Native.EnumWindows((h, _) =>
+        {
+            if (!Native.IsWindowVisible(h) || Native.Title(h).Length == 0 || (Native.GetWindowLongPtrW(h, -20) & 0x80) != 0) return true; // small helpers have no button on the taskbar
+            string cls = Native.ClassName(h);
+            if (cls is "ApplicationFrameWindow" or "Windows.UI.Core.CoreWindow" && Native.DwmGetInt(h, 14, out int cloaked, 4) == 0 && cloaked != 0) return true; // a Store app that Windows keeps asleep, the person does not see it
+            Native.GetWindowThreadProcessId(h, out uint pid);
+            pids.Add(cls == "ApplicationFrameWindow" ? StoreAppProcess(h, pid) : pid);
+            return true;
+        }, IntPtr.Zero);
+        pids.Remove((uint)Environment.ProcessId);
+        return [.. pids.Select(AppOfProcess).Where(a => a.Exe.Length > 0).DistinctBy(a => a.Key)];
+    }
+
+    static AppId AppOfProcess(uint pid)
     {
         IntPtr p = Native.OpenProcess(0x1000, false, pid);
         if (p == IntPtr.Zero) return new("");

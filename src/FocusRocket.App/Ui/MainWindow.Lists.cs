@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
@@ -161,12 +160,11 @@ public partial class MainWindow
     {
         var known = _c.Store.Rules(_tab).Where(r => r.Rule.Kind == RuleKind.App).Select(r => r.Rule.Value).ToList();
         var policy = new AccessPolicy([], []);
-        OpenApps.ItemsSource = Process.GetProcesses().Where(p => { try { return p.MainWindowHandle != 0 && p.MainWindowTitle.Length > 0 && p.Id != Environment.ProcessId; } catch (InvalidOperationException) { return false; } })
-            .Select(p => WindowWatcher.AppOfProcess((uint)p.Id)).Where(a => a.Exe.Length > 0 && !ScreenJudge.IsChrome(a) && policy.Judge(a).Kind == VerdictKind.Forbidden && !known.Exists(a.Is))
-            .DistinctBy(a => a.Key).Select(a => new OpenApp(a.Product.Length > 0 ? a.Product : a.Exe, a)).OrderBy(a => a.Title).ToList();
+        OpenApps.ItemsSource = WindowWatcher.OpenApps().Where(a => !ScreenJudge.IsChrome(a) && policy.Judge(a).Kind == VerdictKind.Forbidden && !known.Exists(a.Is))
+            .Select(a => new OpenApp(a.Name, a)).OrderBy(a => a.Title).ToList();
     }
 
-    void AddApp(AppId a) { _c.Store.AddRule(_tab, new(RuleKind.App, a.Key, a.Product.Length > 0 ? a.Product : a.Exe)); LoadLists(); }
+    void AddApp(AppId a) { _c.Store.AddRule(_tab, new(RuleKind.App, a.Key, a.Name)); LoadLists(); }
     void OnAddOpenApp(object s, RoutedEventArgs e) { if (OpenApps.SelectedItem is OpenApp a) { AddApp(a.App); OpenApps.SelectedItem = null; } }
 
     void OnAddFile(object s, RoutedEventArgs e)

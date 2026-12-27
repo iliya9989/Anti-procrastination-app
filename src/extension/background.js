@@ -58,17 +58,25 @@ async function report() {
 
 // Whose video is it? Two independent ways: the player on the page and YouTube's official oEmbed service
 async function askChannel(tab) {
-  let video;
-  try { const u = new URL(tab.url); if (u.hostname !== 'www.youtube.com' || u.pathname !== '/watch') return; video = u.searchParams.get('v'); } catch { return; }
+  const { video, page } = videoOf(tab.url);
   if (!video || channels.has(video)) return;
   channels.set(video, null);
   // The service answers in 0.05 s and usually knows only the @name, the player needs a second but knows both names
   const known = { id: '', handle: '' };
   const tell = done => send({ type: 'channel', video, done, ...known });
   const learn = names => { if (names) { Object.assign(known, names); tell(false); } };
-  await Promise.all([fromService(video).then(learn), fromPlayer(tab.id, video).then(learn)]);
+  await Promise.all([fromService(video).then(learn), page && fromPlayer(tab.id, video).then(learn)]);
   if (!known.id && !known.handle) channels.delete(video); // let the next report try again
   tell(true);
+}
+
+// The same addresses that the program takes for a video. The player can be asked only on www.youtube.com, the service knows them all
+function videoOf(address) {
+  try {
+    const u = new URL(address), [, first, second] = u.pathname.split('/');
+    if (!['www.youtube.com', 'youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(u.hostname)) return {};
+    return { video: first === 'watch' ? u.searchParams.get('v') : first === 'live' || first === 'embed' ? second : null, page: u.hostname === 'www.youtube.com' };
+  } catch { return {}; }
 }
 
 const named = name => !name ? {} : name.startsWith('UC') ? { id: name } : { handle: name };

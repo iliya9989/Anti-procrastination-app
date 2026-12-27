@@ -25,7 +25,8 @@
   "home.marsKm": "78 million km",
 
   "plan.pauses": { "one": "{0} pause of up to 5 minutes.", "many": "{0} pauses of up to 5 minutes each." },
-  "plan.pomodoro": { "one": "{0} round of 25 minutes.", "many": "{0} rounds of 25 minutes, rests of 5." },
+  "plan.pomodoro": { "one": "{0} round of 25 minutes, rests of 5.", "many": "{0} rounds of 25 minutes, rests of 5." },
+  "plan.roundPause": "One pause in every round.",
   "plan.whole": "{0} in all.",
   "plan.reach": { "one": "{0} minute takes you to {1}.", "many": "{0} minutes take you to {1}." },
   "plan.after": { "one": "After {0} minute: {1} from Earth, {3} left to {2}.", "many": "After {0} minutes: {1} from Earth, {3} left to {2}." },
@@ -40,6 +41,8 @@
   "check.emptyList": "The allow list “{0}” is still empty. Open what you need for studying and mark it “Allow”.",
   "check.linked": "The Chrome extension is connected",
   "check.unlinked": "The Chrome extension is not connected. You can fly, but Chrome will be forbidden.",
+  "check.saves": "Progress is being saved",
+  "check.notSaved": "Progress can't be saved: the disk is full or the data file is in use. You can't fly yet.",
   "check.how": "How to install",
   "check.trial": "Trial flight: you will see the warnings, but a forbidden window will not abort it.",
   "check.extra": "These open windows are not on the list",
@@ -140,8 +143,10 @@
   "name.shorts": "YouTube: Shorts",
   "name.otherChannel": "YouTube: another channel",
   "name.youtube": "YouTube: home page, search or subscriptions",
+  "name.widgets": "Windows widgets",
   "name.picture": "A video in its own small window",
   "hold.link": "No link with the Chrome extension. Minimize Chrome or restart it.",
+  "hold.save": "The flight isn't being saved: check the free space on the disk. The timer is waiting.",
   "hold.video": "{0}. The timer waits while the video is on the screen.",
 
   "mini.title": "Focus Rocket: flight",
@@ -182,6 +187,8 @@
 
   "ask.noPauses": "No pauses left",
   "ask.noPausesText": "One more pause aborts the flight. You will keep {1} of {0} points.",
+  "ask.noRoundPause": "This round has already had its pause",
+  "ask.noRoundPauseText": "One more pause aborts the flight. You will keep {1} of {0} points.",
   "ask.stop": "Stop the flight?",
   "ask.stopText": "Stopping early aborts the flight. You will keep {1} of {0} points.",
   "ask.stay": "Fly on",
@@ -202,6 +209,8 @@
   "common.sep": ", ",
 
   "crash.text": "The program has to close because of an error. Your points and lists are saved.\n\n{0}\n\nThe details are in the file\n{1}",
+  "restored.copy": "The data file was damaged, so the program used the latest copy: {0}. Its lists and points are intact, but later flights are not in it.\n\nThe damaged file was kept:\n{1}",
+  "restored.none": "The data file was damaged and no copies were found next to it. Lists and points start from scratch.\n\nThe damaged file was kept:\n{0}",
   "crash.newer": "The data was created by a newer version of Focus Rocket.",
 
   "time.min": "{0} min",

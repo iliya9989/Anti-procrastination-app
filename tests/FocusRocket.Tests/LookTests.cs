@@ -12,6 +12,9 @@ public class LookTests
 {
     static void Tell(string name, string text) => File.WriteAllText(Path.Combine(AppDriver.Shots, name + ".txt"), text);
 
+    /// <summary>All signals as files, at the loudness of the program: to listen to and to compare.</summary>
+    [Fact] public void Signals() { foreach (var s in Enum.GetValues<Signal>()) File.WriteAllBytes(Path.Combine(AppDriver.Shots, $"sound-{s.ToString().ToLowerInvariant()}.wav"), Sounds.Render(s, .6 * .55)); }
+
     [Fact] public void Icons()
     {
         const int k = 12; var names = FocusRocket.App.Scene.Icons.Names; using var b = new System.Drawing.Bitmap(5 * 18 * k, 2 * 18 * k); using (var g = System.Drawing.Graphics.FromImage(b)) g.Clear(System.Drawing.Color.FromArgb(0x38, 0x20, 0x3F));

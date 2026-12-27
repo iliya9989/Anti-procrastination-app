@@ -24,9 +24,10 @@ public static class ScreenJudge
         var allowed = new List<ChromeWindow>();
         string? technical = null;
         bool unmatched = false;
-        var free = chrome.Windows.ToList();
+        var all = windows.ToList();
+        var tabs = MatchTabs([.. all.Where(w => IsChrome(w.App) && !w.Owned && w.Title.Length > 0)], chrome.Windows);
 
-        foreach (var w in windows)
+        foreach (var w in all)
         {
             if (!w.Noticeable) continue;
             if (!IsChrome(w.App)) Put(policy.Judge(w.App), w, null);
@@ -36,9 +37,8 @@ public static class ScreenJudge
                 if (hadLink) { technical = Loc.T("hold.link"); continue; }
                 Put(NoExtension(Loc.T("why.noExtension")), w, null);
             }
-            else if (Match(w, free) is { } tab)
+            else if (tabs.TryGetValue(w.Handle, out var tab))
             {
-                free.Remove(tab);
                 bool remembered = false;
                 foreach (var (id, info) in tab.Beside.Prepend((tab.TabId, tab.Tab)))
                 {
@@ -73,17 +73,35 @@ public static class ScreenJudge
         return all.Find(v => v.Kind == VerdictKind.Allowed) ?? all.FirstOrDefault() ?? new(VerdictKind.Unknown, "pip", Loc.T("name.picture"), Loc.T("why.picture"));
     }
 
-    /// <summary>By title first, then by size: Windows counts in pixels and Chrome in points, and the frame adds a few more.</summary>
-    static ChromeWindow? Match(SeenWindow w, List<ChromeWindow> free)
+    /// <summary>
+    /// Which window shows which tab. Every window of Chrome takes part, also a covered or a minimised one: otherwise an incognito window
+    /// would be taken for the ordinary one of the same size that lies under it. A title may be late for a moment, so what is left goes by size.
+    /// </summary>
+    static Dictionary<IntPtr, ChromeWindow> MatchTabs(List<SeenWindow> windows, IReadOnlyList<ChromeWindow> tabs)
     {
-        string title = Letters(w.Title);
-        var byTitle = free.Where(c => Letters(c.Tab.Title) is { Length: > 0 } t && title.StartsWith(t, StringComparison.Ordinal)).ToList();
-        if (byTitle.Count == 1) return byTitle[0];
-        double wide = w.Bounds.Width / w.Scale, high = w.Bounds.Height / w.Scale;
-        double Off(ChromeWindow c) => Math.Abs(c.Width - wide) + Math.Abs(c.Height - high) + (w.Scale == 1 ? (Math.Abs(c.X - w.Bounds.Left) + Math.Abs(c.Y - w.Bounds.Top)) / 4.0 : 0);
-        if (byTitle.Count > 1) return byTitle.MinBy(Off);
-        return free.Where(c => Math.Abs(c.Width - wide) <= 24 && Math.Abs(c.Height - high) <= 24).MinBy(Off);
+        var res = new Dictionary<IntPtr, ChromeWindow>();
+        var free = tabs.ToList();
+        Take((w, c) => PageOf(w) == Letters(c.Tab.Title) && c.Tab.Title.Length > 0);
+        Take((w, c) => Letters(c.Tab.Title) is { Length: > 3 } t && PageOf(w).Contains(t, StringComparison.Ordinal)); // a page installed as an app adds its own name
+        Take((w, c) => w.Minimised ? c.Minimised : !c.Minimised && Math.Abs(c.Width - w.Bounds.Width / w.Scale) <= 24 && Math.Abs(c.Height - w.Bounds.Height / w.Scale) <= 24);
+        return res;
+
+        void Take(Func<SeenWindow, ChromeWindow, bool> fits)
+        {
+            foreach (var w in windows)
+            {
+                if (res.ContainsKey(w.Handle) || free.Where(c => fits(w, c)).MinBy(c => Off(w, c)) is not { } best) continue;
+                res[w.Handle] = best;
+                free.Remove(best);
+            }
+        }
     }
+
+    /// <summary>How far apart they are: Windows counts in pixels and Chrome in points, and the frame adds a few more.</summary>
+    static double Off(SeenWindow w, ChromeWindow c) => w.Minimised || c.Minimised ? w.Minimised == c.Minimised ? 0 : 1e6 : Math.Abs(c.Width - w.Bounds.Width / w.Scale) + Math.Abs(c.Height - w.Bounds.Height / w.Scale) + (w.Scale == 1 ? (Math.Abs(c.X - w.Bounds.Left) + Math.Abs(c.Y - w.Bounds.Top)) / 4.0 : 0);
+
+    /// <summary>«Reddit - Google Chrome (Incognito)» is a window with the page «Reddit».</summary>
+    static string PageOf(SeenWindow w) { string t = Letters(w.Title); int i = t.LastIndexOf("GoogleChrome", StringComparison.Ordinal); return i < 0 ? t : t[..i]; }
 
     static string Letters(string s) => string.Concat(s.Where(char.IsLetterOrDigit));
 }

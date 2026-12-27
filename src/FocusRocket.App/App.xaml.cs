@@ -24,6 +24,7 @@ public partial class App(Options options) : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        Loc.Use(Loc.ForSystem()); // until the chosen language is read from the data
         string id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(options.Folder.ToLowerInvariant())))[..12];
         _show = new(false, EventResetMode.AutoReset, "Local\\FocusRocket-show-" + id);
         _single = new(false, "Local\\FocusRocket-" + id);
@@ -37,16 +38,16 @@ public partial class App(Options options) : Application
         _c.Happened += OnFlight; _c.Ticked += Refresh; _c.Finished += OnFinished;
         _main = new(_c);
         _main.TakenOff += StartWindows;
-        _main.Closing += (_, x) => { if (_c.Flight is not null) { x.Cancel = true; _main.Hide(); } else Shutdown(); };
+        _main.Closing += (_, x) => { if (_c.Flight is not null) { x.Cancel = true; _main.Vanish(); } else Shutdown(); };
 
         if (_c.Unfinished() is { } data)
         {
             if (options.Resume) { _c.Resume(data); StartWindows(); return; } // after a failure the flight goes on by itself
             _main.Show();
             _main.OfferUnfinished(data, () => { _c.Resume(data); StartWindows(); }, () => _c.GiveUp(data));
-            return;
         }
-        _main.Show();
+        else _main.Show();
+        if (_c.Store.Restored is { } r) MessageBox.Show(_main, r.Copy is { } at ? Loc.T("restored.copy", at.ToString("g", Loc.Now.Culture), r.Damaged) : Loc.T("restored.none", r.Damaged), "Focus Rocket", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int process);
@@ -67,7 +68,7 @@ public partial class App(Options options) : Application
 
     void StartWindows()
     {
-        _main.Hide();
+        _main.Vanish();
         _mini = new(_c);
         _mini.PauseAsked += AskPause; _mini.StopAsked += AskStop; _mini.BackAsked += _c.BackToStudy;
         _mini.Show();
@@ -89,7 +90,7 @@ public partial class App(Options options) : Application
         if (e == FlightEvent.TrialWouldBreak) _mini?.Say(Loc.T("say.trial"), 10);
         if (e == FlightEvent.PauseEndsSoon) _mini?.Say(Loc.T(_c.Flight?.Data.State == FlightState.Resting ? "say.restEnds" : "say.pauseEnds"), 30);
         if (e is FlightEvent.PauseEnded or FlightEvent.RestEnded) _mini?.Hush();
-        if (e is FlightEvent.RestStarted or FlightEvent.RestEnded) _mini?.Bring();
+        if (e is FlightEvent.PauseStarted or FlightEvent.RestStarted or FlightEvent.RestEnded) _mini?.Bring(); // even if it was hidden: it has the time left and the way back
         if (_c.Flight?.Data.State == FlightState.Warning) ShowWarning(); else _warning?.Hide();
         Refresh();
     }
@@ -103,7 +104,7 @@ public partial class App(Options options) : Application
     void AskPause()
     {
         if (_c.Pause()) return;
-        Ask("ask.noPauses", BreakReason.ExtraPause);
+        Ask(_c.Flight?.Data.Rounds > 1 ? "ask.noRoundPause" : "ask.noPauses", BreakReason.ExtraPause);
     }
 
     void AskStop() => Ask("ask.stop", BreakReason.Stopped);

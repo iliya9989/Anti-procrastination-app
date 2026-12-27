@@ -10,6 +10,7 @@ const run = {
   extension: async () => { ext = (await c.extension()).id; return ext; },
   uninstall: async () => { await c.call('Extensions.uninstall', { id: ext }); },
   open: async m => { const t = await c.open(m.url); pages.set(t, await c.attach(t)); return t; },
+  incognito: async m => { const { browserContextId } = await c.call('Target.createBrowserContext'); const t = await c.open(m.url, { browserContextId, newWindow: true }); pages.set(t, await c.attach(t)); return t; },
   activate: async m => { await c.call('Target.activateTarget', { targetId: m.tab }); },
   close: async m => { await c.call('Target.closeTarget', { targetId: m.tab }); },
   eval: async m => c.eval(pages.get(m.tab), m.js),
