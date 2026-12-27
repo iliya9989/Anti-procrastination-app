@@ -1,0 +1,84 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using FocusRocket.App.Platform;
+using FocusRocket.App.Scene;
+using FocusRocket.Core;
+
+namespace FocusRocket.App.Ui;
+
+/// <summary>The small window over all others. It never takes the keyboard and can be moved or hidden.</summary>
+public partial class MiniWindow : Window
+{
+    const int HotkeyId = 1, HotkeyMessage = 0x0312;
+    readonly Controller _c;
+    IntPtr _handle;
+    (POINT Cursor, RECT Window)? _grab;
+    (string Text, DateTime Until)? _said;
+    bool _finished;
+
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+
+    public event Action? PauseAsked, StopAsked, BackAsked;
+    /// <summary>False when another program has already taken the same keys.</summary>
+    public bool HotkeyWorks { get; private set; }
+
+    public MiniWindow(Controller c)
+    {
+        InitializeComponent();
+        _c = c;
+        SourceInitialized += (_, _) =>
+        {
+            _handle = new WindowInteropHelper(this).Handle;
+            Native.MakeNoActivate(_handle);
+            HwndSource.FromHwnd(_handle).AddHook(Hook);
+            HotkeyWorks = Native.RegisterHotKey(_handle, HotkeyId, 0x4003, 0x08); // Ctrl + Alt + Backspace, without repeats
+            Place(); // the size is already known, and the window is not shown yet
+        };
+        Closing += (_, e) => { if (!_finished) { e.Cancel = true; Hide(); } };
+        Closed += (_, _) => Native.UnregisterHotKey(_handle, HotkeyId);
+    }
+
+    IntPtr Hook(IntPtr h, int message, IntPtr w, IntPtr l, ref bool handled) { if (message == HotkeyMessage) { BackAsked?.Invoke(); handled = true; } return 0; }
+
+    void Place()
+    {
+        if (Native.Place(_c.Store.Setting("mini")) is { } saved) { Move(saved.X, saved.Y); return; }
+        var corner = new RECT(0, 0, 1, 1); // the main screen always starts at 0, 0
+        var work = Native.WorkArea(Native.MonitorFromRect(ref corner, 1));
+        for (int i = 0; i < 2; i++) { Native.GetWindowRect(_handle, out var r); Move(work.Right - r.Width - 24, work.Bottom - r.Height - 24); } // twice: the first move may change the scale and the size
+    }
+
+    void Move(int x, int y) => Native.SetWindowPos(_handle, -1, x, y, 0, 0, 0x1 | 0x10);
+
+    public void Bring() { Show(); Native.SetWindowPos(_handle, -1, 0, 0, 0, 0, 0x1 | 0x2 | 0x10); }
+    public void CloseForGood() { _finished = true; Close(); }
+    public void Hush() => _said = null;
+    public void Say(string text, double seconds) { _said = (text, DateTime.UtcNow.AddSeconds(seconds)); Refresh(); Bring(); }
+
+    public void Refresh()
+    {
+        if (_c.Flight is not { } f) return;
+        var d = f.Data;
+        bool paused = d.State == FlightState.Paused, warning = d.State == FlightState.Warning;
+        Time.Text = Texts.Clock(paused ? d.PauseLeft : f.TimeLeft);
+        Reserve.Text = $"запас {Math.Max(0, (int)Math.Ceiling(d.ReserveLeft.TotalSeconds))} с";
+        if (_said is { } s && s.Until < DateTime.UtcNow) _said = null;
+        Note.Text = _said?.Text ?? (f.Asleep ? "ноутбук спит, всё стоит" : paused ? "пауза, открывать можно всё" : f.Technical ?? (warning ? "таймер стоит" : d.Trial ? "осталось лететь, полёт пробный" : "осталось лететь"));
+        Note.Foreground = (Brush)FindResource(_said is not null || f.Technical is not null ? "Gold" : "Soft");
+        Picture.Mood = paused || f.Asleep ? StripMood.Pause : warning || f.Technical is not null ? StripMood.Trouble : StripMood.Fly;
+        Done.Width = Math.Max(0, ((FrameworkElement)Done.Parent).ActualWidth * (d.Studied / d.Planned));
+        PauseButton.Content = paused ? "Лететь дальше" : $"Пауза · {d.PausesLeft}";
+    }
+
+    void OnPause(object s, RoutedEventArgs e) { if (_c.Flight?.Data.State == FlightState.Paused) _c.EndPause(); else PauseAsked?.Invoke(); }
+    void OnStop(object s, RoutedEventArgs e) => StopAsked?.Invoke();
+    void OnHide(object s, RoutedEventArgs e) => Hide();
+
+    void OnGrab(object s, MouseButtonEventArgs e) { GetCursorPos(out var p); Native.GetWindowRect(_handle, out var r); _grab = (p, r); ((UIElement)s).CaptureMouse(); }
+    void OnDrag(object s, MouseEventArgs e) { if (_grab is not { } g) return; GetCursorPos(out var p); Move(g.Window.Left + p.X - g.Cursor.X, g.Window.Top + p.Y - g.Cursor.Y); }
+    void OnDrop(object s, MouseButtonEventArgs e) { if (_grab is null) return; _grab = null; ((UIElement)s).ReleaseMouseCapture(); Native.GetWindowRect(_handle, out var r); _c.Store.SetSetting("mini", $"{r.Left},{r.Top}"); }
+}

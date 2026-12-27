@@ -28,6 +28,7 @@ static class Native
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
     [DllImport("user32.dll")] public static extern IntPtr GetWindowLongPtrW(IntPtr h, int i);
     [DllImport("user32.dll")] public static extern IntPtr SetWindowLongPtrW(IntPtr h, int i, IntPtr v);
     [DllImport("user32.dll")] public static extern bool GetLayeredWindowAttributes(IntPtr h, out uint key, out byte alpha, out uint flags);
@@ -73,6 +74,10 @@ static class Native
         EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr _, IntPtr _, ref RECT r, IntPtr _) => { res.Add(r); return true; }, IntPtr.Zero);
         return res;
     }
+
+    /// <summary>A place remembered in pixels, because the screens may have different scale. Null when that screen is not connected any more.</summary>
+    public static (int X, int Y)? Place(string? saved) =>
+        saved?.Split(',') is [var a, var b] && int.TryParse(a, out int x) && int.TryParse(b, out int y) && Monitors().Exists(m => x >= m.Left - 50 && y >= m.Top - 10 && x + 120 < m.Right && y + 60 < m.Bottom) ? (x, y) : null;
 
     /// <summary>The window never takes the keyboard away from the program the person is typing in.</summary>
     public static void MakeNoActivate(IntPtr h) => SetWindowLongPtrW(h, -20, GetWindowLongPtrW(h, -20) | 0x08000000 | 0x80);

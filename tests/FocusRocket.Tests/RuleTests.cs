@@ -37,7 +37,7 @@ public class RuleTests
     [Fact] public void Unknown_channel_waits_and_then_becomes_a_technical_stop()
     {
         var p = Policy(new Rule(RuleKind.Channel, "@a", "")); const string v = "https://www.youtube.com/watch?v=1";
-        Assert.Equal(VerdictKind.Waiting, Tab(p, v, ChannelState.Pending)); Assert.Equal(VerdictKind.Unknown, Tab(p, v, ChannelState.Failed)); Assert.Equal(VerdictKind.Forbidden, Tab(Policy(), v, ChannelState.Failed));
+        Assert.Equal(VerdictKind.Waiting, Tab(p, v, ChannelState.Pending)); Assert.Equal(VerdictKind.Waiting, Tab(p, v, ChannelState.Pending, id: "UC1")); Assert.Equal(VerdictKind.Allowed, Tab(p, v, ChannelState.Pending, handle: "@A")); Assert.Equal(VerdictKind.Forbidden, Tab(p, v, ChannelState.Pending, handle: "@b")); Assert.Equal(VerdictKind.Unknown, Tab(p, v, ChannelState.Known, id: "UC1")); Assert.Equal(VerdictKind.Unknown, Tab(p, v, ChannelState.Failed)); Assert.Equal(VerdictKind.Forbidden, Tab(Policy(), v, ChannelState.Failed));
     }
 
     [Fact] public void YouTube_permission_is_for_one_video_only()
@@ -52,6 +52,14 @@ public class RuleTests
         var p = Policy(); Assert.Null(p.Judge(new AppId("Telegram.exe", "Telegram Desktop")).Permit); Assert.Null(p.Judge(new TabInfo("https://www.reddit.com/r/java", "")).Permit);
         Assert.NotNull(p.Judge(new AppId("figma.exe", "Figma")).Permit); Assert.NotNull(p.Judge(new TabInfo("https://notes.example/streams", "")).Permit);
         Assert.Equal(VerdictKind.Allowed, new AccessPolicy([new(RuleKind.App, "telegram.exe", "")], [new(RuleKind.App, "telegram.exe", "")]).Judge(new AppId("Telegram.exe")).Kind);
+    }
+
+    [Fact] public void Stop_list_works_for_YouTube_too()
+    {
+        TabInfo video(string id) => new("https://www.youtube.com/watch?v=" + id, "Лекция - YouTube", ChannelState.Known, "UC1", "@Fun");
+        Assert.NotNull(Policy().Judge(video("a")).Permit); Assert.Null(new AccessPolicy([], [Site("youtube.com")]).Judge(video("a")).Permit);
+        var one = new AccessPolicy([], [new(RuleKind.Video, "a", "")]); Assert.Null(one.Judge(video("a")).Permit); Assert.NotNull(one.Judge(video("b")).Permit); Assert.Null(new AccessPolicy([], [new(RuleKind.Channel, "@fun", "")]).Judge(video("b")).Permit);
+        Assert.Equal(VerdictKind.Allowed, new AccessPolicy([new(RuleKind.Video, "a", "")], [Site("youtube.com")]).Judge(video("a")).Kind);
     }
 
     [Fact] public void Programs_are_recognised_after_an_update_and_by_package()

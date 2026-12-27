@@ -4,7 +4,7 @@ namespace FocusRocket.App.Platform;
 
 /// <summary>
 /// A second small process of the same program. While a flight is on, it waits for the main process to end;
-/// if the flight is still not finished, it starts the program again.
+/// if the flight is still not finished, it starts the program again. When the flight ends normally, it leaves.
 /// </summary>
 static class Watchdog
 {
@@ -19,8 +19,16 @@ static class Watchdog
     {
         int restarts = int.Parse(a[3]);
         var started = DateTime.UtcNow;
-        try { using var p = Process.GetProcessById(int.Parse(a[1])); started = p.StartTime.ToUniversalTime(); p.WaitForExit(); } catch (ArgumentException) { }
-        if (!Data.Store.HasUnfinishedFlight(a[2])) return;
+        Data.Store.TryCurrentFlight(a[2], out string? flight);
+        bool Over() => Data.Store.TryCurrentFlight(a[2], out string? now) && (now is null || flight is not null && now != flight);
+        try
+        {
+            using var p = Process.GetProcessById(int.Parse(a[1]));
+            started = p.StartTime.ToUniversalTime();
+            while (!p.WaitForExit(3000)) if (Over()) return;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { } // it is already gone
+        if (Over()) return;
         // A program that falls right after every start must not be restarted forever
         restarts = DateTime.UtcNow - started < TimeSpan.FromMinutes(1) ? restarts + 1 : 1;
         if (restarts > 5) return;

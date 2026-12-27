@@ -89,8 +89,11 @@ public sealed class Store : IDisposable
     public void AddRule(long? subject, Rule r) => Run("INSERT OR IGNORE INTO rules(subject_id, kind, value, title) VALUES($s, $k, $v, $t)", ("$s", subject), ("$k", r.Kind.ToString()), ("$v", r.Value), ("$t", r.Title));
     public void RemoveRule(long id) => Run("DELETE FROM rules WHERE id = $i", ("$i", id));
 
-    public List<string> ServiceWindows() => Many("SELECT app_key FROM service_windows", r => r.GetString(0));
+    /// <summary>Programs that are always skipped: they were marked during a trial flight.</summary>
+    public List<Rule> ServiceWindows() => Many("SELECT app_key, title FROM service_windows ORDER BY title", r => new Rule(RuleKind.App, r.GetString(0), r.GetString(1)));
     public void AddServiceWindow(string appKey, string title) => Run("INSERT OR IGNORE INTO service_windows VALUES($k, $t)", ("$k", appKey), ("$t", title));
+
+    public void RemoveServiceWindow(string appKey) => Run("DELETE FROM service_windows WHERE app_key = $k", ("$k", appKey));
 
     // ---- flights ----
 
@@ -117,17 +120,19 @@ public sealed class Store : IDisposable
     public void AddViolation(Guid flight, string name, DateTimeOffset at, double seconds, string outcome) =>
         Run("INSERT INTO violations(flight_id, name, at, seconds, outcome) VALUES($f, $n, $a, $s, $o)", ("$f", flight.ToString()), ("$n", name), ("$a", at.ToString("O")), ("$s", seconds), ("$o", outcome));
 
-    /// <summary>For the watchdog: looks into the file without opening the whole store.</summary>
-    public static bool HasUnfinishedFlight(string folder)
+    /// <summary>For the watchdog: the number of the unfinished flight or null. False when the file could not be read, which proves nothing.</summary>
+    public static bool TryCurrentFlight(string folder, out string? id)
     {
+        id = null;
         try
         {
             string path = Path.Combine(folder, FileName);
-            if (!File.Exists(path)) return false;
+            if (!File.Exists(path)) return true;
             using var c = Open(path, SqliteOpenMode.ReadWrite);
             using var q = c.CreateCommand();
-            q.CommandText = "SELECT count(*) FROM current_flight";
-            return (long)q.ExecuteScalar()! > 0;
+            q.CommandText = "SELECT json_extract(data, '$.Id') FROM current_flight";
+            id = q.ExecuteScalar() as string;
+            return true;
         }
         catch (SqliteException) { return false; }
     }

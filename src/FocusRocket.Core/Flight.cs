@@ -28,6 +28,8 @@ public sealed class FlightData
     public TimeSpan PauseLeft { get; set; }
     public int PermitsLeft { get; set; } = Flight.MaxPermits;
     public List<Rule> Permits { get; set; } = [];
+    /// <summary>The Chrome extension was on the line during this flight, so its silence is a fault.</summary>
+    public bool HadLink { get; set; }
     public int Step { get; set; }
     public int Warnings { get; set; }
     public TimeSpan CountdownLeft { get; set; }

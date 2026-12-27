@@ -1,0 +1,90 @@
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Windows.Automation;
+using FocusRocket.App.Data;
+using FocusRocket.App.Platform;
+
+namespace FocusRocket.Tests;
+
+/// <summary>Starts the real program with its own data folder and presses its buttons the way a person does.</summary>
+sealed class AppDriver : IDisposable
+{
+    static readonly string Root = FindRoot();
+    static string FindRoot() { var d = new DirectoryInfo(AppContext.BaseDirectory); while (!File.Exists(Path.Combine(d!.FullName, "FocusRocket.sln"))) d = d.Parent; return d.FullName; }
+    /// <summary>Another build can be tried through FOCUS_ROCKET_EXE.</summary>
+    static string Exe => Environment.GetEnvironmentVariable("FOCUS_ROCKET_EXE") ?? Path.Combine(Root, "src", "FocusRocket.App", "bin", "Debug", "net10.0-windows", "FocusRocket.exe");
+
+    public string Data { get; } = Path.Combine(Path.GetTempPath(), "focus-rocket-screen-" + Guid.NewGuid().ToString("N"));
+    readonly string _args;
+
+    /// <param name="prepare">Fills the lists before the program starts.</param>
+    public AppDriver(double speed, Action<Store> prepare, params uint[] watch) : this(speed, watch, prepare) { }
+    public AppDriver(double speed, params uint[] watch) : this(speed, watch, null) { }
+    AppDriver(double speed, uint[] watch, Action<Store>? prepare) { if (prepare is not null) using (var s = new Store(Data)) prepare(s); _args = $"--speed {speed.ToString(System.Globalization.CultureInfo.InvariantCulture)} --only {string.Join(',', watch.Append(4u))} --mute --trace"; Launch(); }
+
+    public void Launch() { var i = new ProcessStartInfo(Exe, $"--data \"{Data}\"") { UseShellExecute = false }; i.Environment["DOTNET_ROOT"] = Path.Combine(Root, ".tools", "dotnet"); i.Environment["FOCUS_ROCKET_TEST"] = _args; Process.Start(i)!.Dispose(); }
+
+    /// <summary>The program processes that belong to this data folder: the program itself has windows, the watchdog does not.</summary>
+    public static List<Process> Running() => [.. Process.GetProcessesByName("FocusRocket").Where(p => { try { return p.MainModule?.FileName == Exe; } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { return false; } })];
+    static IEnumerable<AutomationElement> Windows() => Running().SelectMany(p => AutomationElement.RootElement.FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ProcessIdProperty, p.Id)).Cast<AutomationElement>());
+
+    static AutomationElement? Find(Condition c) { foreach (var w in Windows()) try { if (w.FindFirst(TreeScope.Descendants, c) is { } e && !e.Current.IsOffscreen) return e; } catch (ElementNotAvailableException) { } return null; }
+    static Condition ById(string id) => new PropertyCondition(AutomationElement.AutomationIdProperty, id);
+    static Condition ByName(string name) => new PropertyCondition(AutomationElement.NameProperty, name);
+
+    public static T Wait<T>(Func<T?> get, string what, double seconds = 8) where T : class { var t = Stopwatch.StartNew(); while (t.Elapsed.TotalSeconds < seconds) { try { if (get() is { } v) return v; } catch (ElementNotAvailableException) { } Thread.Sleep(30); } throw new TimeoutException("did not appear: " + what + "\n" + Now()); }
+
+    /// <summary>What was on the screen when a check failed: programs and places, no titles.</summary>
+    static string Now()
+    {
+        string? log = Directory.GetDirectories(Path.GetTempPath(), "focus-rocket-screen-*").Select(d => Path.Combine(d, "trace.log")).Where(File.Exists).MaxBy(File.GetLastWriteTime);
+        if (log is not null) using (var s = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) File.WriteAllText(Path.Combine(Shots, "trace.txt"), s.ReadToEnd());
+        string? S(string id) { try { return Find(ById(id))?.Current.Name; } catch (ElementNotAvailableException) { return null; } }
+        return $"time {S("Time")}, note «{S("Note")}», check «{S("CheckChrome")}»\n" + string.Join("\n", new WindowWatcher().Scan(0).Take(8).Select(w => $"{(w.Noticeable ? "seen  " : "hidden")} {w.App.Exe} {w.Process} {w.Bounds.Left},{w.Bounds.Top} {w.Bounds.Width}x{w.Bounds.Height}{(w.Active ? " active" : "")}{(w.Topmost ? " topmost" : "")}{(w.Owned ? " owned" : "")}"));
+    }
+    public static void Until(Func<bool> done, string what, double seconds = 8) => Wait(() => done() ? "" : null, what, seconds);
+
+    public string Text(string id, double seconds = 8) => Wait(() => Find(ById(id)), id, seconds).Current.Name.Replace('\u00A0', ' ');
+    public bool Has(string id) => Find(ById(id)) is not null;
+    public bool Shows(string name) => Find(ByName(name)) is not null;
+
+    public void Click(string nameOrId)
+    {
+        var e = Wait(() => Find(new OrCondition(ById(nameOrId), ByName(nameOrId))), nameOrId);
+        while (e is not null && !(bool)e.GetCurrentPropertyValue(AutomationElement.IsInvokePatternAvailableProperty) && !(bool)e.GetCurrentPropertyValue(AutomationElement.IsSelectionItemPatternAvailableProperty)) e = TreeWalker.ControlViewWalker.GetParent(e);
+        if ((bool)e!.GetCurrentPropertyValue(AutomationElement.IsInvokePatternAvailableProperty)) ((InvokePattern)e.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); else ((SelectionItemPattern)e.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+    }
+
+    public void Type(string name, string text) { var e = Wait(() => Find(new OrCondition(ById(name), ByName(name))), name); e.SetFocus(); Thread.Sleep(80); ((ValuePattern)e.GetCurrentPattern(ValuePattern.Pattern)).SetValue(text); }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint message, IntPtr w, IntPtr l);
+    /// <summary>What Windows sends when the hotkey is pressed. The keyboard itself is left to the person.</summary>
+    public static void Hotkey() => PostMessageW(Handle("Focus Rocket: полёт"), 0x0312, 1, 0);
+
+    public static void CloseWindow(string title) => PostMessageW(Handle(title), 0x0010, 0, 0);
+
+    public static IntPtr Handle(string title) => Windows().FirstOrDefault(w => w.Current.Name == title) is { } e ? e.Current.NativeWindowHandle : 0;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+    public static string Shots => Directory.CreateDirectory(Path.Combine(Root, ".tools", "shots")).FullName;
+
+    /// <summary>A picture of one window for looking at it, kept in .tools/shots.</summary>
+    public static void Shot(string title, string file)
+    {
+        IntPtr h = Handle(title); if (h == 0) return;
+        Native.SetThreadDpiAwarenessContext(-4); Native.DwmGetRect(h, 9, out RECT r, 16); if (r.IsEmpty) return;
+        using var b = new Bitmap(r.Width, r.Height); using (var g = Graphics.FromImage(b)) { var dc = g.GetHdc(); PrintWindow(h, dc, 2); g.ReleaseHdc(dc); } // the window alone, never what lies over it
+        b.Save(Path.Combine(Shots, file + ".png"));
+    }
+
+    /// <summary>Like a reboot: the watchdogs go first (they have no windows), otherwise they would bring the program back.</summary>
+    public static void KillAll() { foreach (var p in Running().OrderBy(p => HasWindows(p.Id))) try { p.Kill(); p.WaitForExit(2000); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } }
+    static bool HasWindows(int pid) => AutomationElement.RootElement.FindFirst(TreeScope.Children, new PropertyCondition(AutomationElement.ProcessIdProperty, pid)) is not null;
+
+    public void Dispose()
+    {
+        KillAll();
+        try { Directory.Delete(Data, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+}

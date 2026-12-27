@@ -3,11 +3,16 @@ using FocusRocket.Core;
 namespace FocusRocket.App.Platform;
 
 /// <summary>A forbidden thing on the screen together with its windows.</summary>
-public sealed record Finding(Violator Violator, List<(SeenWindow Window, ChromeWindow? Chrome)> Windows);
+/// <param name="Add">The rule that would put it on a white list.</param>
+public sealed record Finding(Violator Violator, Rule? Add, List<(SeenWindow Window, ChromeWindow? Chrome)> Windows);
 
 /// <param name="Technical">Why the timer has to wait, or null.</param>
 /// <param name="Allowed">Chrome windows that now show an allowed tab: it is remembered for «Вернуться к учёбе».</param>
-public sealed record ScreenState(List<Finding> Findings, string? Technical, List<ChromeWindow> Allowed);
+public sealed record ScreenState(List<Finding> Findings, string? Technical, List<ChromeWindow> Allowed)
+{
+    /// <summary>There is a Chrome window the extension has not told about: worth asking once more before blaming it.</summary>
+    public bool Unmatched { get; init; }
+}
 
 /// <summary>Puts together what Windows shows, what Chrome says and what the lists allow.</summary>
 public static class ScreenJudge
@@ -18,35 +23,42 @@ public static class ScreenJudge
         var found = new Dictionary<string, Finding>();
         var allowed = new List<ChromeWindow>();
         string? technical = null;
+        bool unmatched = false;
         var free = chrome.Windows.ToList();
 
         foreach (var w in windows)
         {
             if (!w.Noticeable) continue;
-            ChromeWindow? tab = null;
-            Verdict v;
-            if (!IsChrome(w.App)) v = policy.Judge(w.App);
-            else if (w.Title.Length == 0) continue; // menus and hints
+            if (!IsChrome(w.App)) Put(policy.Judge(w.App), w, null);
+            else if (w.Owned || w.Title.Length == 0) continue; // menus, hints, file dialogs, permission questions
             else if (!chrome.Connected)
             {
                 if (hadLink) { technical = "Нет связи с расширением Chrome. Сверни Chrome или перезапусти его."; continue; }
-                v = NoExtension("В этом окне Chrome нет расширения Focus Rocket");
+                Put(NoExtension("В этом окне Chrome нет расширения Focus Rocket"), w, null);
             }
-            else if ((tab = Match(w, free)) is not null)
+            else if (Match(w, free) is { } tab)
             {
                 free.Remove(tab);
-                v = policy.Judge(tab.Tab);
-                if (v.Kind == VerdictKind.Allowed) allowed.Add(tab);
+                bool remembered = false;
+                foreach (var (id, info) in tab.Beside.Prepend((tab.TabId, tab.Tab)))
+                {
+                    var v = policy.Judge(info);
+                    Put(v, w, tab);
+                    if (v.Kind == VerdictKind.Allowed && !remembered) { allowed.Add(tab with { TabId = id }); remembered = true; }
+                }
             }
-            else if (w.Topmost) v = JudgePicture(chrome, policy);
-            else v = NoExtension("Окно Chrome без расширения: инкогнито или другой профиль");
+            else if (w.Topmost) Put(JudgePicture(chrome, policy), w, null);
+            else { unmatched = true; Put(NoExtension("Окно Chrome без расширения: инкогнито или другой профиль"), w, null); }
+        }
 
+        void Put(Verdict v, SeenWindow w, ChromeWindow? tab)
+        {
             if (v.Kind == VerdictKind.Unknown) technical ??= v.Why + ". Таймер ждёт, пока видео на экране.";
-            if (v.Kind != VerdictKind.Forbidden) continue;
-            if (!found.TryGetValue(v.Key, out var f)) found[v.Key] = f = new(new Violator(v.Key, v.Name, v.Why, v.Permit), []);
+            if (v.Kind != VerdictKind.Forbidden) return;
+            if (!found.TryGetValue(v.Key, out var f)) found[v.Key] = f = new(new Violator(v.Key, v.Name, v.Why, v.Permit), v.Add, []);
             f.Windows.Add((w, tab));
         }
-        return new([.. found.Values], technical, allowed);
+        return new([.. found.Values], technical, allowed) { Unmatched = unmatched };
     }
 
     public static bool IsChrome(AppId a) => a.Exe.Equals("chrome.exe", StringComparison.OrdinalIgnoreCase);

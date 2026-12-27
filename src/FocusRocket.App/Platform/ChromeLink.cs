@@ -9,7 +9,11 @@ using FocusRocket.Core;
 namespace FocusRocket.App.Platform;
 
 /// <summary>A Chrome window as the extension sees it. Sizes are in points, not pixels.</summary>
-public sealed record ChromeWindow(int Peer, long Id, int X, int Y, int Width, int Height, long TabId, TabInfo Tab);
+public sealed record ChromeWindow(int Peer, long Id, int X, int Y, int Width, int Height, long TabId, TabInfo Tab)
+{
+    /// <summary>The other tab of a split view: both are on the screen.</summary>
+    public IReadOnlyList<(long Id, TabInfo Tab)> Beside { get; init; } = [];
+}
 
 /// <summary>What Chrome is showing now. Pip is the tab of a picture-in-picture window, Sounding are tabs that play sound.</summary>
 public sealed record ChromeScreen(bool Connected, IReadOnlyList<ChromeWindow> Windows, TabInfo? Pip, IReadOnlyList<TabInfo> Sounding)
@@ -34,7 +38,7 @@ public sealed class ChromeLink(Action<Action> post) : IDisposable
         public readonly SemaphoreSlim Sending = new(1);
         public DateTime Heard = DateTime.UtcNow;
         public string Version = "";
-        public List<(ChromeWindow Window, string Url, string Title)> Windows = [];
+        public List<(ChromeWindow Window, string Url, string Title, List<(long Id, string Url, string Title)> Beside)> Windows = [];
         public (string Url, string Title)? Pip;
         public List<(string Url, string Title)> Sounding = [];
     }
@@ -46,7 +50,13 @@ public sealed class ChromeLink(Action<Action> post) : IDisposable
     readonly Dictionary<string, Channel> _channels = [];
     TcpListener? _listener;
     int _numbers;
-    bool _watching;
+    bool _watching, _renewed;
+
+    /// <summary>The version that came with the program. An older extension is asked, once, to load its files again.</summary>
+    public string Version { get; init; } = "";
+    /// <summary>The files of the extension have just been replaced, even if the version is the same.</summary>
+    public bool NewFiles { get; init; }
+    public Action<string>? Trace { get; init; }
 
     public int Port { get; private set; }
     /// <summary>The last allowed tab of a window is closed: the window has to be minimised instead.</summary>
@@ -134,17 +144,26 @@ public sealed class ChromeLink(Action<Action> post) : IDisposable
     void Hear(Peer p, JsonElement m)
     {
         p.Heard = DateTime.UtcNow;
+        Trace?.Invoke($"peer {p.Number}: {m.GetRawText()}");
         static string Text(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
         static long Number(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? (long)v.GetDouble() : 0;
         switch (Text(m, "type"))
         {
-            case "hello": p.Version = Text(m, "version"); break;
+            case "hello":
+                p.Version = Text(m, "version");
+                if ((NewFiles || Version.Length > 0 && p.Version != Version) && !_watching && !_renewed) { _renewed = true; Send(p, new { type = "reload" }); }
+                break;
             case "windows":
-                p.Windows = [.. m.GetProperty("windows").EnumerateArray().Select(w => (new ChromeWindow(p.Number, Number(w, "id"), (int)Number(w, "x"), (int)Number(w, "y"), (int)Number(w, "w"), (int)Number(w, "h"), Number(w, "tab"), new TabInfo("", "")), Text(w, "url"), Text(w, "title")))];
+                p.Windows = [.. m.GetProperty("windows").EnumerateArray().Select(w => (new ChromeWindow(p.Number, Number(w, "id"), (int)Number(w, "x"), (int)Number(w, "y"), (int)Number(w, "w"), (int)Number(w, "h"), Number(w, "tab"), new TabInfo("", "")), Text(w, "url"), Text(w, "title"),
+                    w.TryGetProperty("beside", out var b) ? b.EnumerateArray().Select(t => (Number(t, "tab"), Text(t, "url"), Text(t, "title"))).ToList() : []))];
                 p.Sounding = m.TryGetProperty("sound", out var s) ? [.. s.EnumerateArray().Select(t => (Text(t, "url"), Text(t, "title")))] : [];
                 p.Pip = m.TryGetProperty("pip", out var pip) && pip.ValueKind == JsonValueKind.Object ? (Text(pip, "url"), Text(pip, "title")) : null;
                 break;
-            case "channel": _channels[Text(m, "video")] = new(m.GetProperty("ok").GetBoolean() ? ChannelState.Known : ChannelState.Failed, Text(m, "id"), Text(m, "handle"), DateTime.UtcNow); break;
+            case "channel":
+                string id = Text(m, "id"), handle = Text(m, "handle"), video = Text(m, "video");
+                bool done = m.TryGetProperty("done", out var d) && d.GetBoolean();
+                _channels[video] = new(!done ? ChannelState.Pending : id.Length + handle.Length > 0 ? ChannelState.Known : ChannelState.Failed, id, handle, _channels.TryGetValue(video, out var before) ? before.Asked : DateTime.UtcNow);
+                break;
             case "gone": TabGone?.Invoke(p.Number, Number(m, "window")); return;
             default: return;
         }
@@ -157,7 +176,7 @@ public sealed class ChromeLink(Action<Action> post) : IDisposable
     {
         var alive = _peers.Where(p => DateTime.UtcNow - p.Heard < Silence).ToList();
         if (alive.Count == 0) return ChromeScreen.Off;
-        return new(true, [.. alive.SelectMany(p => p.Windows.Select(w => w.Window with { Tab = Tab(w.Url, w.Title) }))],
+        return new(true, [.. alive.SelectMany(p => p.Windows.Select(w => w.Window with { Tab = Tab(w.Url, w.Title), Beside = [.. w.Beside.Select(b => (b.Id, Tab(b.Url, b.Title)))] }))],
             alive.Select(p => p.Pip).FirstOrDefault(p => p is not null) is { } pip ? Tab(pip.Url, pip.Title) : null,
             [.. alive.SelectMany(p => p.Sounding).Select(s => Tab(s.Url, s.Title))]);
     }
@@ -178,6 +197,9 @@ public sealed class ChromeLink(Action<Action> post) : IDisposable
         foreach (var p in _peers) { Send(p, new { type = "watch", on }); if (!on) { p.Windows = []; p.Pip = null; p.Sounding = []; } }
         if (!on) _channels.Clear();
     }
+
+    /// <summary>Asks for a fresh report: Chrome may have opened a window without an event about it.</summary>
+    public void Ask() { if (_watching) foreach (var p in _peers) Send(p, new { type = "watch", on = true }); }
 
     public void ShowTab(ChromeWindow w, long tab) { if (_peers.Find(p => p.Number == w.Peer) is { } p) Send(p, new { type = "show", window = w.Id, tab }); }
 

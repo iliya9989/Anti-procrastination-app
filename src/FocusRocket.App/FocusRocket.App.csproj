@@ -8,15 +8,23 @@
     <RootNamespace>FocusRocket.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/rocket.ico</ApplicationIcon>
+    <StartupObject>FocusRocket.App.Program</StartupObject>
     <AssemblyTitle>Focus Rocket</AssemblyTitle>
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <!-- A small program that mostly waits: one thread for cleaning memory is enough -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
   </PropertyGroup>
   <ItemGroup>
     <Using Include="System.IO" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+    <!-- Program.cs starts the interface itself, so no Main is generated from App.xaml -->
+    <ApplicationDefinition Remove="App.xaml" />
+    <Page Include="App.xaml" />
     <Resource Include="Fonts/*.ttf" />
     <Resource Include="Assets/rocket.ico" />
+    <Content Include="../extension/**" Exclude="../extension/ID.txt" LinkBase="extension" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <ProjectReference Include="../FocusRocket.Core/FocusRocket.Core.csproj" />
     <InternalsVisibleTo Include="FocusRocket.Tests" />

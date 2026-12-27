@@ -42,6 +42,14 @@ public class JudgeTests
         Assert.Single(ScreenJudge.Judge([w], On(tab) with { Sounding = [new TabInfo("https://twitch.tv/x", "")] }, true, Policy).Findings);
         Assert.NotNull(ScreenJudge.Judge([w], On(tab), true, Policy).Technical);
     }
+    [Fact] public void Both_tabs_of_a_split_view_are_judged()
+    {
+        var study = new TabInfo("https://wikipedia.org", "W"); var split = Tab("https://reddit.com", "Reddit") with { Beside = [(77, study)] };
+        var s = ScreenJudge.Judge([Win(Chrome, "Reddit - Google Chrome")], On(split), true, Policy); Assert.Equal("site:reddit.com", Assert.Single(s.Findings).Violator.Key); Assert.Equal(77, Assert.Single(s.Allowed).TabId);
+        s = ScreenJudge.Judge([Win(Chrome, "W - Google Chrome")], On(Tab("https://wikipedia.org", "W") with { Beside = [(5, new TabInfo("https://reddit.com", "Reddit"))] }), true, Policy); Assert.Single(s.Findings); Assert.Equal(10, Assert.Single(s.Allowed).TabId);
+    }
+    [Fact] public void Chrome_dialogs_belong_to_their_window() { Assert.Empty(ScreenJudge.Judge([Win(Chrome, "Open", 640, 480) with { Owned = true }], On(), true, Policy).Findings); var s = ScreenJudge.Judge([Win(Chrome, "Secret", 640, 480)], On(), true, Policy); Assert.Single(s.Findings); Assert.True(s.Unmatched); }
+    [Fact] public void DevTools_in_their_own_window_are_allowed() { var s = ScreenJudge.Judge([Win(Chrome, "DevTools - localhost:3000/")], On(Tab("devtools://devtools/bundled/devtools_app.html", "DevTools - localhost:3000/")), true, Policy); Assert.Empty(s.Findings); Assert.False(s.Unmatched); }
     [Fact] public void Chrome_menus_are_ignored() => Assert.Empty(ScreenJudge.Judge([Win(Chrome, "", 400, 600)], On(), true, Policy).Findings);
 }
 
@@ -63,7 +71,7 @@ public class LinkTests
         var buf = new byte[4096]; var r = await c.ReceiveAsync(buf, default); Assert.Equal("""{"type":"watch","on":true}""", Encoding.UTF8.GetString(buf, 0, r.Count));
         await Say(c, """{"type":"windows","windows":[{"id":5,"x":1,"y":2,"w":800,"h":600,"state":"normal","tab":7,"url":"https://www.youtube.com/watch?v=abc","title":"Лекция - YouTube"}],"sound":[],"pip":null}"""); Next(q);
         var w = Assert.Single(l.Screen().Windows); Assert.Equal(7, w.TabId); Assert.Equal(ChannelState.Pending, w.Tab.Channel);
-        await Say(c, """{"type":"channel","video":"abc","ok":true,"id":"UC1","handle":"@lectures"}"""); Next(q); Assert.Equal(ChannelState.Known, l.Screen().Windows[0].Tab.Channel); Assert.Equal("@lectures", l.Screen().Windows[0].Tab.ChannelHandle);
+        await Say(c, """{"type":"channel","video":"abc","done":true,"id":"UC1","handle":"@lectures"}"""); Next(q); Assert.Equal(ChannelState.Known, l.Screen().Windows[0].Tab.Channel); Assert.Equal("@lectures", l.Screen().Windows[0].Tab.ChannelHandle);
         l.ShowTab(w, 7); r = await c.ReceiveAsync(buf, default); Assert.Equal("""{"type":"show","window":5,"tab":7}""", Encoding.UTF8.GetString(buf, 0, r.Count));
         l.Watch(false); Assert.Empty(l.Screen().Windows); c.Abort(); Next(q); Assert.False(l.Connected);
     }
@@ -85,7 +93,7 @@ public sealed class StoreTests : IDisposable
 
     [Fact] public void A_finished_flight_is_counted_exactly_once()
     {
-        using var s = New(); var d = Flown(50, FlightState.Arrived); s.SaveCurrent(d); Assert.True(Store.HasUnfinishedFlight(_dir)); s.Finish(d, 50); s.Finish(d, 50); Assert.Equal(50, s.Points()); Assert.Equal(1, s.FlightCount()); Assert.False(Store.HasUnfinishedFlight(_dir)); Assert.Null(s.LoadCurrent());
+        using var s = New(); var d = Flown(50, FlightState.Arrived); s.SaveCurrent(d); Assert.True(Store.TryCurrentFlight(_dir, out var now)); Assert.Equal(d.Id.ToString(), now); s.Finish(d, 50); s.Finish(d, 50); Assert.Equal(50, s.Points()); Assert.Equal(1, s.FlightCount()); Assert.True(Store.TryCurrentFlight(_dir, out now)); Assert.Null(now); Assert.Null(s.LoadCurrent());
     }
 
     [Fact] public void An_unfinished_flight_survives_closing()

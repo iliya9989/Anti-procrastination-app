@@ -1,0 +1,97 @@
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace FocusRocket.App.Scene;
+
+/// <summary>Shows a small picture enlarged in whole pixels, 12 frames a second, and only while it can be seen.</summary>
+public abstract class SceneView : FrameworkElement
+{
+    readonly DispatcherTimer _timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(83) };
+    readonly DateTime _started = DateTime.UtcNow;
+    WriteableBitmap? _picture;
+
+    protected abstract int PixelSize { get; }
+    /// <summary>Nobody is looking: the picture stands still.</summary>
+    protected virtual bool Resting => false;
+
+    protected SceneView()
+    {
+        ClipToBounds = true; SnapsToDevicePixels = true; IsHitTestVisible = false;
+        RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor);
+        _timer.Tick += (_, _) => { if (!Resting) Frame(); };
+        IsVisibleChanged += (_, _) => { if (IsVisible) { Frame(); _timer.Start(); } else _timer.Stop(); };
+        SizeChanged += (_, _) => { Resized(Columns, Rows); Frame(); };
+    }
+
+    protected int Columns => Math.Max(20, (int)Math.Ceiling(ActualWidth / PixelSize));
+    protected int Rows => Math.Max(16, (int)Math.Ceiling(ActualHeight / PixelSize));
+
+    protected abstract void Resized(int columns, int rows);
+    protected abstract Canvas? Draw(double seconds);
+
+    void Frame()
+    {
+        if (ActualWidth < 1 || Window.GetWindow(this) is not { WindowState: not WindowState.Minimized }) return;
+        // «Показывать анимацию» is switched off in Windows: one still picture
+        double t = SystemParameters.ClientAreaAnimation ? 3 + (DateTime.UtcNow - _started).TotalSeconds : 3;
+        if (Draw(t) is not { } c) return;
+        if (_picture is null || _picture.PixelWidth != c.Width || _picture.PixelHeight != c.Height) { _picture = new(c.Width, c.Height, 96, 96, PixelFormats.Bgr32, null); InvalidateVisual(); }
+        _picture.WritePixels(new Int32Rect(0, 0, c.Width, c.Height), c.Data, c.Width * 4, 0);
+    }
+
+    protected override void OnRender(DrawingContext dc) { if (_picture is not null) dc.DrawImage(_picture, new Rect(0, 0, _picture.PixelWidth * PixelSize, _picture.PixelHeight * PixelSize)); }
+}
+
+/// <summary>The space of the main window.</summary>
+public sealed class PanoramaView : SceneView
+{
+    Panorama? _scene; int _leg, _version; double _boostFrom = -100;
+    readonly global::System.Diagnostics.Stopwatch _clock = global::System.Diagnostics.Stopwatch.StartNew();
+
+    protected override int PixelSize => 4;
+    public double Position { get; set; } = .5;
+    public double Ghost { get; set; } = .5;
+    public int Leg { get => _leg; set { if (_leg != value) { _leg = value; Resized(Columns, Rows); } } }
+
+    public void Boost() => _boostFrom = _clock.Elapsed.TotalSeconds;
+
+    // A window left behind others should not spend the battery
+    double _looked;
+    public PanoramaView() => IsVisibleChanged += (_, _) => _looked = _clock.Elapsed.TotalSeconds;
+    protected override bool Resting
+    {
+        get
+        {
+            double now = _clock.Elapsed.TotalSeconds;
+            if (Window.GetWindow(this) is { IsActive: true }) _looked = now;
+            return now - _looked > 20;
+        }
+    }
+
+    // The planets take a moment to compute, so it is done aside and the old picture stays meanwhile
+    protected override async void Resized(int columns, int rows)
+    {
+        if (ActualWidth < 1) return;
+        int version = ++_version, leg = _leg;
+        var scene = await Task.Run(() => new Panorama(columns, rows, leg));
+        if (version == _version) _scene = scene;
+    }
+
+    protected override Canvas? Draw(double t)
+    {
+        double g = _clock.Elapsed.TotalSeconds - _boostFrom, boost = g < .35 ? g / .35 : g < 1.9 ? 1 : g < 2.7 ? (2.7 - g) / .8 : 0;
+        return _scene?.Draw(t, Position, Ghost, boost);
+    }
+}
+
+/// <summary>The small picture of the mini window and of the warning.</summary>
+public sealed class StripView : SceneView
+{
+    Strip? _scene;
+    protected override int PixelSize => 3;
+    public StripMood Mood { get; set; }
+    protected override void Resized(int columns, int rows) => _scene = new(columns, rows);
+    protected override Canvas? Draw(double t) => _scene?.Draw(t, Mood);
+}

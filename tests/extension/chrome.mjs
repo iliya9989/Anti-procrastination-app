@@ -10,7 +10,11 @@ export class Chrome {
     this.p.stdio[3].on('error', () => {});
   }
   call(method, params = {}, sessionId) { return new Promise((res, rej) => { const id = ++this.n; this.waiting.set(id, { res, rej }); this.p.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0'); }); }
-  extension() { return this.call('Extensions.loadUnpacked', { path: path.join(root, 'src', 'extension') }); }
+  // Chrome keeps the old script in the profile until the extension is loaded once more
+  async extension(folder = path.join(root, 'src', 'extension')) { if (!this.dev) { await this.developerMode(); this.dev = true; } const r = await this.call('Extensions.loadUnpacked', { path: folder }); await sleep(400); const old = await this.worker(r.id); await this.eval(await this.attach(old), 'setTimeout(() => chrome.runtime.reload(), 20)'); await this.worker(r.id, old); await sleep(400); return r; }
+  async worker(id, not) { for (;;) { const t = (await this.call('Target.getTargets')).targetInfos.find(t => t.type === 'service_worker' && t.url.includes(id) && t.targetId !== not); if (t) return t.targetId; await sleep(50); } }
+  // A person has this mode on, otherwise the extension could not be added; without it Chrome drops the extension on reload
+  async developerMode() { const t = await this.open('chrome://extensions'), s = await this.attach(t); await sleep(600); await this.eval(s, 'new Promise(r => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }, r))'); await this.call('Target.closeTarget', { targetId: t }); }
   async open(url, more = {}) { return (await this.call('Target.createTarget', { url, ...more })).targetId; }
   async attach(targetId) { return (await this.call('Target.attachToTarget', { targetId, flatten: true })).sessionId; }
   async eval(s, expression) { const r = await this.call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true }, s); return r.exceptionDetails ? 'EXCEPTION ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text) : r.result.value; }

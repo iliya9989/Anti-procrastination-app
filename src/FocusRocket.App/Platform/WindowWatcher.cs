@@ -6,7 +6,12 @@ namespace FocusRocket.App.Platform;
 
 /// <summary>A window that a person can see right now.</summary>
 /// <param name="Noticeable">Active, or at least 300 × 200 points of it are not covered.</param>
-public sealed record SeenWindow(IntPtr Handle, AppId App, string Title, string ClassName, RECT Bounds, IntPtr Monitor, double Scale, bool Active, bool Noticeable, bool Topmost);
+public sealed record SeenWindow(IntPtr Handle, AppId App, string Title, string ClassName, RECT Bounds, IntPtr Monitor, double Scale, bool Active, bool Noticeable, bool Topmost)
+{
+    public uint Process { get; init; }
+    /// <summary>A dialog, a menu or a hint that belongs to another visible window.</summary>
+    public bool Owned { get; init; }
+}
 
 /// <summary>
 /// Finds out what is really visible: goes through the windows from top to bottom and subtracts what covers them.
@@ -41,11 +46,15 @@ public sealed class WindowWatcher
 
             string cls = Native.ClassName(h);
             if (cls == "ApplicationFrameWindow") pid = StoreAppProcess(h, pid);
+            // A dialog belongs to the window it was opened from, even when another process draws it
+            IntPtr root = Native.GetAncestor(h, 3);
+            bool owned = root != 0 && root != h && Native.IsWindowVisible(root);
+            if (owned) { Native.GetWindowThreadProcessId(root, out uint owner); if (owner != ownProcess) pid = owner; }
             var monitor = Native.MonitorFromWindow(h, 2);
             double scale = Native.ScaleOf(monitor);
             bool active = h == front;
             bool big = HasPiece(pieces, (int)(MinWidth * scale), (int)(MinHeight * scale));
-            seen.Add(new(h, AppOf(pid), Native.Title(h), cls, r, monitor, scale, active, active || big, (Native.GetWindowLongPtrW(h, -20) & 8) != 0));
+            seen.Add(new(h, AppOf(pid), Native.Title(h), cls, r, monitor, scale, active, active || big, (Native.GetWindowLongPtrW(h, -20) & 8) != 0) { Process = pid, Owned = owned });
             return true;
         }, IntPtr.Zero);
         return seen;
@@ -88,6 +97,14 @@ public sealed class WindowWatcher
             return app;
         }
         finally { Native.CloseHandle(p); }
+    }
+
+    /// <summary>The program behind a process, for the list editor.</summary>
+    public static AppId AppOfProcess(uint pid)
+    {
+        IntPtr p = Native.OpenProcess(0x1000, false, pid);
+        if (p == IntPtr.Zero) return new("");
+        try { return AppOfFile(Native.ImagePath(p), Native.PackageFamily(p)); } finally { Native.CloseHandle(p); }
     }
 
     public static AppId AppOfFile(string path, string package = "")

@@ -1,5 +1,6 @@
 // Focus Rocket: reports the open tabs to the program on this computer (127.0.0.1) and only while a flight is on.
 const PORTS = [47811, 47812, 47813];
+const KINDS = { windowTypes: ['normal', 'popup', 'panel', 'app', 'devtools'] }; // by default Chrome leaves out separate DevTools windows
 let ws = null, trying = false, watching = false, pip = null, timer = 0;
 const channels = new Map(); // video id -> answer that was already sent
 
@@ -27,9 +28,14 @@ function connect() {
 
 async function obey(m) {
   if (m.type === 'watch') { watching = m.on; if (watching) report(); }
+  if (m.type === 'reload') chrome.runtime.reload(); // the program was updated and has put new files here
   if (m.type === 'show') {
     // Back to study: show the last allowed tab, or tell the program that it is closed
-    try { await chrome.tabs.update(m.tab, { active: true }); } catch { send({ type: 'gone', window: m.window }); }
+    try {
+      const { splitViewId } = await chrome.tabs.get(m.tab);
+      if (splitViewId > -1) await chrome.tabs.unsplit(splitViewId); // otherwise the tab beside it would stay on the screen
+      await chrome.tabs.update(m.tab, { active: true });
+    } catch { send({ type: 'gone', window: m.window }); }
   }
 }
 
@@ -37,15 +43,17 @@ function soon() { if (watching && !timer) timer = setTimeout(() => { timer = 0; 
 
 async function report() {
   if (!watching) return;
-  const all = await chrome.windows.getAll({ populate: true });
+  const all = await chrome.windows.getAll({ populate: true, ...KINDS });
   const brief = t => ({ tab: t.id, url: t.url || t.pendingUrl || '', title: t.title || '' });
+  // Chrome can show two tabs side by side, and only one of them is called active
+  const active = w => w.tabs.find(t => t.active) || {}, beside = w => w.tabs.filter(t => !t.active && t.splitViewId > -1 && t.splitViewId === active(w).splitViewId);
   send({
     type: 'windows',
-    windows: all.map(w => ({ id: w.id, x: w.left, y: w.top, w: w.width, h: w.height, state: w.state, ...brief(w.tabs.find(t => t.active) || {}) })),
+    windows: all.map(w => ({ id: w.id, x: w.left, y: w.top, w: w.width, h: w.height, state: w.state, ...brief(active(w)), beside: beside(w).map(brief) })),
     sound: all.flatMap(w => w.tabs.filter(t => t.audible)).map(brief),
     pip,
   });
-  for (const w of all) for (const t of w.tabs) if (t.active || t.id === pip?.tab) askChannel(t);
+  for (const w of all) for (const t of w.tabs) if (t.active || t.id === pip?.tab || beside(w).includes(t)) askChannel(t);
 }
 
 // Whose video is it? Two independent ways: the player on the page and YouTube's official oEmbed service
@@ -54,39 +62,48 @@ async function askChannel(tab) {
   try { const u = new URL(tab.url); if (u.hostname !== 'www.youtube.com' || u.pathname !== '/watch') return; video = u.searchParams.get('v'); } catch { return; }
   if (!video || channels.has(video)) return;
   channels.set(video, null);
-  const page = fromPlayer(tab.id, video), service = fromService(video);
-  const [id, handle] = await Promise.all([page, service]);
-  const ok = !!(id || handle);
-  if (!ok) channels.delete(video); // let the next report try again
-  send({ type: 'channel', video, ok, id: id || '', handle: handle || '' });
+  // The service answers in 0.05 s and usually knows only the @name, the player needs a second but knows both names
+  const known = { id: '', handle: '' };
+  const tell = done => send({ type: 'channel', video, done, ...known });
+  const learn = names => { if (names) { Object.assign(known, names); tell(false); } };
+  await Promise.all([fromService(video).then(learn), fromPlayer(tab.id, video).then(learn)]);
+  if (!known.id && !known.handle) channels.delete(video); // let the next report try again
+  tell(true);
 }
 
+const named = name => !name ? {} : name.startsWith('UC') ? { id: name } : { handle: name };
+
+const pause = ms => new Promise(done => setTimeout(done, ms));
+
 async function fromPlayer(tabId, video) {
-  for (let i = 0; i < 60; i++) {
+  for (const end = Date.now() + 8000; Date.now() < end; await pause(100)) {
     try {
-      const [r] = await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', args: [video], func: wanted => {
+      // By default Chrome waits for the whole page before running this, and on a busy page that may take very long
+      const [r] = await Promise.race([pause(1500).then(() => []), chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', injectImmediately: true, args: [video], func: wanted => {
         const p = document.getElementById('movie_player');
         if (!p?.getVideoData || p.getVideoData().video_id !== wanted) return null;
-        try { return p.getPlayerResponse().videoDetails.channelId; } catch { return null; }
-      } });
-      if (r?.result) return r.result;
+        try { const r = p.getPlayerResponse(); return r.videoDetails.videoId === wanted ? [r.videoDetails.channelId, r.microformat?.playerMicroformatRenderer?.ownerProfileUrl] : null; } catch { return null; }
+      } })]);
+      if (r?.result) return { ...lastPart(r.result[1]), id: r.result[0] };
     } catch { /* the page is still loading or already closed */ }
-    await new Promise(done => setTimeout(done, 100));
   }
   return null;
 }
 
+const lastPart = url => { try { return named(decodeURIComponent(new URL(url).pathname.split('/').pop())); } catch { return {}; } };
+
 async function fromService(video) {
   try {
     const r = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + video), { signal: AbortSignal.timeout(6000) });
-    return decodeURIComponent(new URL((await r.json()).author_url).pathname.split('/').pop());
+    return lastPart((await r.json()).author_url);
   } catch { return null; }
 }
 
 chrome.tabs.onActivated.addListener(soon);
-chrome.tabs.onUpdated.addListener((id, change) => { if (change.url || change.title || change.status || change.audible !== undefined) soon(); });
+chrome.tabs.onUpdated.addListener((id, change) => { if (change.url || change.title || change.status || change.audible !== undefined || change.splitViewId !== undefined) soon(); });
 chrome.tabs.onRemoved.addListener(id => { if (pip?.tab === id) pip = null; soon(); });
-for (const e of ['onCreated', 'onRemoved', 'onFocusChanged', 'onBoundsChanged']) chrome.windows[e].addListener(soon);
+for (const e of ['onCreated', 'onRemoved', 'onFocusChanged']) chrome.windows[e].addListener(soon, KINDS);
+chrome.windows.onBoundsChanged.addListener(soon);
 chrome.runtime.onMessage.addListener((m, sender) => { if (m.type === 'pip') { pip = m.on ? { tab: sender.tab.id, url: sender.tab.url, title: sender.tab.title || '' } : null; soon(); } });
 
 // Any call to the extension API resets Chrome's 30-second idle limit, so the link is restored quickly

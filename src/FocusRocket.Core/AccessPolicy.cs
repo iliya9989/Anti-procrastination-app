@@ -28,9 +28,13 @@ public sealed record TabInfo(string Url, string Title, ChannelState Channel = Ch
 
 public enum VerdictKind { Allowed, Forbidden, Waiting, Unknown }
 
-/// <param name="Permit">The rule that «Это для учёбы» would add, or null when the button is not available.</param>
-public sealed record Verdict(VerdictKind Kind, string Key = "", string Name = "", string Why = "", Rule? Permit = null)
+/// <param name="Add">The rule that lets this in, or null when it cannot be let in as a whole, like the main page of YouTube.</param>
+/// <param name="OnStop">On the stop list: it can be added to a white list between flights but not permitted during one.</param>
+public sealed record Verdict(VerdictKind Kind, string Key = "", string Name = "", string Why = "", Rule? Add = null, bool OnStop = false)
 {
+    /// <summary>What «Это для учёбы» would do, or null when the button is not available.</summary>
+    public Rule? Permit => OnStop ? null : Add;
+
     public static readonly Verdict Allowed = new(VerdictKind.Allowed);
 }
 
@@ -62,7 +66,7 @@ public sealed class AccessPolicy(IEnumerable<Rule> whiteList, IEnumerable<Rule> 
         if (WindowsApps.Contains(app.Exe) || _service.Any(app.Is) || _white.Any(r => r.Kind == RuleKind.App && app.Is(r.Value))) return Verdict.Allowed;
         string name = app.Product.Length > 0 ? app.Product : app.Exe;
         bool stop = _stop.Any(r => r.Kind == RuleKind.App && app.Is(r.Value));
-        return new(VerdictKind.Forbidden, "app:" + app.Key, name, stop ? OnStopList : "Программы нет в белом списке", stop ? null : new Rule(RuleKind.App, app.Key, name));
+        return new(VerdictKind.Forbidden, "app:" + app.Key, name, stop ? OnStopList : "Программы нет в белом списке", new Rule(RuleKind.App, app.Key, name), stop);
     }
 
     public Verdict Judge(TabInfo tab)
@@ -70,12 +74,12 @@ public sealed class AccessPolicy(IEnumerable<Rule> whiteList, IEnumerable<Rule> 
         if (IsBrowserPage(tab.Url) || WebAddress.Parse(tab.Url) is not { } a) return Verdict.Allowed;
         if (_white.Any(r => Covers(r, a))) return Verdict.Allowed;
         var yt = YouTubePage.From(a);
-        if (yt.Place != YouTubePlace.NotYouTube) return JudgeYouTube(tab, yt);
         bool stop = _stop.Any(r => Covers(r, a));
-        return new(VerdictKind.Forbidden, "site:" + a.Host, a.Host, stop ? OnStopList : "Сайта нет в белом списке", stop ? null : new Rule(RuleKind.Site, a.Host, a.Host));
+        if (yt.Place != YouTubePlace.NotYouTube) return JudgeYouTube(tab, yt, stop);
+        return new(VerdictKind.Forbidden, "site:" + a.Host, a.Host, stop ? OnStopList : "Сайта нет в белом списке", new Rule(RuleKind.Site, a.Host, a.Host), stop);
     }
 
-    Verdict JudgeYouTube(TabInfo tab, YouTubePage yt)
+    Verdict JudgeYouTube(TabInfo tab, YouTubePage yt, bool stop)
     {
         var channels = _white.Where(r => r.Kind == RuleKind.Channel).Select(r => r.Value).ToList();
         switch (yt.Place)
@@ -86,18 +90,22 @@ public sealed class AccessPolicy(IEnumerable<Rule> whiteList, IEnumerable<Rule> 
                 if (_white.Any(r => r.Kind == RuleKind.Video && r.Value == yt.Id)) return Verdict.Allowed;
                 if (channels.Count > 0)
                 {
-                    if (tab.Channel == ChannelState.Known && (channels.Contains(tab.ChannelId) || channels.Contains(YouTubePage.NormalChannel(tab.ChannelHandle)))) return Verdict.Allowed;
-                    if (tab.Channel is ChannelState.NotAsked or ChannelState.Pending) return new(VerdictKind.Waiting, "yt:" + yt.Id, "YouTube");
-                    if (tab.Channel == ChannelState.Failed) return new(VerdictKind.Unknown, "yt:" + yt.Id, "YouTube", "Не удалось узнать, чей это канал");
+                    if (channels.Exists(c => IsChannel(tab, c))) return Verdict.Allowed;
+                    // A channel has two names, @name and UC…, and they may come one after another
+                    if (channels.Exists(c => (c.StartsWith('@') ? tab.ChannelHandle : tab.ChannelId).Length == 0))
+                        return tab.Channel is ChannelState.NotAsked or ChannelState.Pending ? new(VerdictKind.Waiting, "yt:" + yt.Id, "YouTube") : new(VerdictKind.Unknown, "yt:" + yt.Id, "YouTube", "Не удалось узнать, чей это канал");
                 }
                 string title = CleanTitle(tab.Title);
-                return new(VerdictKind.Forbidden, "yt:" + yt.Id, "YouTube: " + (title.Length > 0 ? title : "видео"), "Этого видео нет в белом списке", new Rule(RuleKind.Video, yt.Id, "YouTube: " + (title.Length > 0 ? title : yt.Id)));
+                stop |= _stop.Any(r => r.Kind == RuleKind.Video && r.Value == yt.Id || r.Kind == RuleKind.Channel && IsChannel(tab, r.Value));
+                return new(VerdictKind.Forbidden, "yt:" + yt.Id, "YouTube: " + (title.Length > 0 ? title : "видео"), stop ? OnStopList : "Этого видео нет в белом списке", new Rule(RuleKind.Video, yt.Id, "YouTube: " + (title.Length > 0 ? title : yt.Id)), stop);
             case YouTubePlace.Shorts:
                 return new(VerdictKind.Forbidden, "yt:shorts", "YouTube: Shorts", "Shorts запрещены, даже если разрешён канал");
             default:
                 return new(VerdictKind.Forbidden, "yt:other", yt.Place == YouTubePlace.Channel ? "YouTube: чужой канал" : "YouTube: главная, поиск или подписки", "Разрешить посреди полёта можно только отдельное видео");
         }
     }
+
+    static bool IsChannel(TabInfo tab, string channel) => channel == tab.ChannelId || channel == YouTubePage.NormalChannel(tab.ChannelHandle);
 
     static bool Covers(Rule r, WebAddress a) => r.Kind switch
     {

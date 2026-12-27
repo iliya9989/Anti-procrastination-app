@@ -5,7 +5,7 @@ using FocusRocket.App.Platform;
 namespace FocusRocket.Tests;
 
 /// <summary>What counts as visible, tried with real windows. They show coloured windows on the screen for a few seconds.</summary>
-[Trait("kind", "screen")]
+[Trait("kind", "screen"), Collection("screen")]
 public class WatcherTests
 {
     sealed record Spec(string Name, int X, int Y, int W, int H) { public bool Overlay, Own, Min, Cloak; }
