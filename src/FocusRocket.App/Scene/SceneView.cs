@@ -95,3 +95,31 @@ public sealed class StripView : SceneView
     protected override void Resized(int columns, int rows) => _scene = new(columns, rows);
     protected override Canvas? Draw(double t) => _scene?.Draw(t, Mood);
 }
+
+/// <summary>An icon of a list, enlarged in whole pixels.</summary>
+public sealed class IconView : FrameworkElement
+{
+    public static readonly DependencyProperty IconProperty = DependencyProperty.Register(nameof(Icon), typeof(string), typeof(IconView), new FrameworkPropertyMetadata("", FrameworkPropertyMetadataOptions.AffectsRender));
+    static readonly Dictionary<string, BitmapSource> Pictures = [];
+
+    public string Icon { get => (string)GetValue(IconProperty); set => SetValue(IconProperty, value); }
+    /// <summary>How many points one pixel of the picture takes.</summary>
+    public int Pixel { get; set; } = 2;
+
+    public IconView() { RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor); SnapsToDevicePixels = true; IsHitTestVisible = false; }
+
+    protected override Size MeasureOverride(Size available) => new(Icons.Size * Pixel, Icons.Size * Pixel);
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        if (string.IsNullOrEmpty(Icon)) return;
+        if (!Pictures.TryGetValue(Icon, out var p))
+        {
+            var s = Icons.Get(Icon);
+            p = BitmapSource.Create(s.Width, s.Height, 96, 96, PixelFormats.Bgra32, null, s.Data, s.Width * 4);
+            p.Freeze();
+            Pictures[Icon] = p;
+        }
+        dc.DrawImage(p, new Rect(0, 0, Icons.Size * Pixel, Icons.Size * Pixel));
+    }
+}

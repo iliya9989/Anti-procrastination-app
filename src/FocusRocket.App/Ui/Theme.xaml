@@ -50,6 +50,14 @@
         <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{StaticResource Field}" /></Trigger><Trigger Property="IsChecked" Value="True"><Setter TargetName="Face" Property="Background" Value="#573054" /><Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Gold}" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
   </Style>
 
+  <!-- Two words over one field: which of its two faces is shown -->
+  <Style x:Key="Mode" TargetType="RadioButton" BasedOn="{StaticResource AnyButton}">
+    <Setter Property="FontSize" Value="15" /><Setter Property="Foreground" Value="{StaticResource Soft}" />
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="RadioButton"><Border x:Name="Line" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,0,0,2" Padding="0,0,0,1"><ContentPresenter /></Border>
+        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Light}" /></Trigger><Trigger Property="IsChecked" Value="True"><Setter Property="Foreground" Value="{StaticResource Gold}" /><Setter TargetName="Line" Property="BorderBrush" Value="{StaticResource Gold}" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+  </Style>
+
   <Style TargetType="TextBox">
     <Setter Property="Foreground" Value="{StaticResource Light}" /><Setter Property="CaretBrush" Value="{StaticResource Light}" /><Setter Property="SelectionBrush" Value="{StaticResource Gold}" /><Setter Property="MinHeight" Value="48" /><Setter Property="Padding" Value="10,0" /><Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox"><Border x:Name="Face" Background="{StaticResource Field}" BorderBrush="{StaticResource FieldEdge}" BorderThickness="2" CornerRadius="12"><ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" /></Border>

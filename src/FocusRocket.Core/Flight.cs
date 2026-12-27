@@ -1,11 +1,12 @@
 namespace FocusRocket.Core;
 
-public enum FlightState { Flying, Warning, Paused, Arrived, Broken }
+public enum FlightState { Flying, Warning, Paused, Arrived, Broken, Resting }
 public enum BreakReason { Countdown, ExtraPause, Stopped }
-public enum FlightEvent { WarningStarted, WarningChanged, WarningCleared, TrialWouldBreak, PauseStarted, PauseEndsSoon, PauseEnded, HoldChanged, Arrived, Broken }
+public enum FlightEvent { WarningStarted, WarningChanged, WarningCleared, TrialWouldBreak, PauseStarted, PauseEndsSoon, PauseEnded, HoldChanged, Arrived, Broken, RestStarted, RestEnded }
 
 /// <summary>A forbidden window that is on the screen right now.</summary>
-public sealed record Violator(string Key, string Name, string Why, Rule? Permit)
+/// <param name="OnStop">On the stop list: it cannot be permitted during a flight.</param>
+public sealed record Violator(string Key, string Name, string Why, Rule? Permit, bool OnStop = false)
 {
     /// <summary>What goes into the journal: a program or a site, never the title of a video.</summary>
     public string LogName => Key.StartsWith("yt:", StringComparison.Ordinal) ? "YouTube" : Name;
@@ -21,10 +22,14 @@ public sealed class FlightData
     public TimeSpan Planned { get; set; }
     public TimeSpan Studied { get; set; }
     public bool Trial { get; set; }
+    /// <summary>Pomodoro: equal rounds of study with a rest between them. An ordinary flight is one round.</summary>
+    public int Rounds { get; set; } = 1;
+    public int RestsDone { get; set; }
     public FlightState State { get; set; }
     public BreakReason? Reason { get; set; }
     public string ReasonText { get; set; } = "";
     public int PausesLeft { get; set; }
+    /// <summary>What is left of a pause or of a rest.</summary>
     public TimeSpan PauseLeft { get; set; }
     public int PermitsLeft { get; set; } = Flight.MaxPermits;
     public List<Rule> Permits { get; set; } = [];
@@ -48,7 +53,8 @@ public sealed class Flight
 {
     public const int MaxPermits = 3;
     public const double BrokenShare = 0.3;
-    public static readonly TimeSpan Grace = TimeSpan.FromSeconds(2), SameCountdown = TimeSpan.FromSeconds(5), PauseLength = TimeSpan.FromMinutes(5), PauseNotice = TimeSpan.FromSeconds(30);
+    public const int RoundMinutes = 25, RestMinutes = 5, MaxRounds = 8;
+    public static readonly TimeSpan Grace = TimeSpan.FromSeconds(2), SameCountdown = TimeSpan.FromSeconds(5), PauseLength = TimeSpan.FromMinutes(5), PauseNotice = TimeSpan.FromSeconds(30), RestLength = TimeSpan.FromMinutes(RestMinutes);
     static readonly int[] Countdowns = [20, 15, 10, 5];
     static readonly TimeSpan LongAgo = TimeSpan.FromDays(1);
 
@@ -73,11 +79,25 @@ public sealed class Flight
         return new(d);
     }
 
+    /// <summary>The rests are already built in, so only one more pause is left for emergencies.</summary>
+    public static Flight StartPomodoro(long subjectId, string subject, int rounds, bool trial, DateTimeOffset now)
+    {
+        var f = Start(subjectId, subject, rounds * RoundMinutes, trial, now);
+        f.Data.Rounds = rounds; f.Data.PausesLeft = 1;
+        return f;
+    }
+
+    /// <summary>Rounds and rests together, in minutes.</summary>
+    public static int WholePomodoro(int rounds) => rounds * RoundMinutes + (rounds - 1) * RestMinutes;
+
     public static int PausesFor(int minutes) => Math.Max(1, minutes / 30);
     static TimeSpan FullReserve(TimeSpan planned) => TimeSpan.FromSeconds(60 * Math.Ceiling(planned.TotalHours));
 
     public bool Finished => Data.State is FlightState.Arrived or FlightState.Broken;
     public TimeSpan TimeLeft => Data.Planned - Data.Studied;
+    public int Round => Math.Min(Data.Rounds, Data.RestsDone + (Data.State == FlightState.Resting ? 0 : 1));
+    /// <summary>Until the rest or, in the last round, until arrival.</summary>
+    public TimeSpan RoundLeft => Data.Planned / Data.Rounds * Math.Min(Data.Rounds, Data.RestsDone + 1) - Data.Studied;
 
     /// <summary>One minute of study is one point; a broken flight keeps 30 %.</summary>
     public double Points => Data.Studied.TotalMinutes * (Data.State == FlightState.Broken ? BrokenShare : 1);
@@ -85,7 +105,7 @@ public sealed class Flight
     public void Tick(TimeSpan dt, DateOnly today)
     {
         if (dt <= TimeSpan.Zero || Finished || Asleep) return;
-        if (Data.State == FlightState.Paused)
+        if (Data.State is FlightState.Paused or FlightState.Resting)
         {
             Data.PauseLeft -= dt;
             if (!_noticed && Data.PauseLeft <= PauseNotice && Data.PauseLeft > TimeSpan.Zero) { _noticed = true; Raise(FlightEvent.PauseEndsSoon); }
@@ -99,13 +119,14 @@ public sealed class Flight
             if (Data.CountdownLeft <= TimeSpan.Zero || Data.ReserveLeft <= TimeSpan.Zero) TimeIsUp();
             return;
         }
-        var left = TimeLeft;
+        var left = RoundLeft;
         var add = dt < left ? dt : left;
         Data.Studied += add;
         string day = today.ToString("yyyy-MM-dd");
         Data.SecondsByDay[day] = Data.SecondsByDay.GetValueOrDefault(day) + add.TotalSeconds;
         // The time ran out before the warning: the flight has made it
         if (Data.Studied >= Data.Planned) { Data.State = FlightState.Arrived; Raise(FlightEvent.Arrived); return; }
+        if (RoundLeft <= TimeSpan.Zero) { StartRest(); return; }
         if (_bad.Count == 0) { if (Data.ClearedAgo < LongAgo) Data.ClearedAgo += dt; return; }
         _badFor += dt;
         if (_badFor >= Grace) StartWarning();
@@ -187,12 +208,20 @@ public sealed class Flight
         return true;
     }
 
+    void StartRest()
+    {
+        Data.RestsDone++; Data.PauseLeft = RestLength; Data.State = FlightState.Resting; _noticed = false;
+        Raise(FlightEvent.RestStarted);
+    }
+
+    /// <summary>Ends a pause or a rest, on time or earlier. What was not used is gone.</summary>
     public void EndPause()
     {
-        if (Data.State != FlightState.Paused) return;
+        if (Data.State is not (FlightState.Paused or FlightState.Resting)) return;
+        var ended = Data.State == FlightState.Resting ? FlightEvent.RestEnded : FlightEvent.PauseEnded;
         Data.PauseLeft = TimeSpan.Zero; Data.State = FlightState.Flying; Data.CountdownLeft = TimeSpan.Zero; Data.ClearedAgo = LongAgo;
         _gap = LongAgo; _badFor = TimeSpan.Zero;
-        Raise(FlightEvent.PauseEnded);
+        Raise(ended);
     }
 
     public void Break(BreakReason reason, string text = "")

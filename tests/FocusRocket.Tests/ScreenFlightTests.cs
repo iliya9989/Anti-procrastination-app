@@ -57,6 +57,32 @@ public class ScreenFlightTests
         Assert.InRange(s.Points(), .3 * (studied - .2), .3 * (studied + real));
     }
 
+    [Fact] public void Pomodoro_with_a_rest_between_two_rounds()
+    {
+        using var a = new AppDriver(150, s => { s.SetSetting("mode", "pomodoro"); s.SetSetting("rounds", "2"); }, (uint)Environment.ProcessId); a.Text("WayTitle", 20); Assert.Equal("2 круга", a.Text("Rounds")); Assert.StartsWith("2 круга по 25 минут, отдых по 5. Всё вместе 55 мин. За 50 минут долетишь", a.Text("PlanText"));
+        a.Click("Start"); a.Text("CheckList"); a.Click("Fly"); Assert.Equal("круг 1 из 2, полёт пробный", a.Text("Note")); Assert.InRange(Seconds(a.Text("Time")), 600, 1500); Assert.Equal("Пауза · 1", a.Text("PauseButton")); Thread.Sleep(300); AppDriver.Shot("Focus Rocket: полёт", "mini-round");
+        AppDriver.Until(() => a.Text("Note") == "отдых после 1-го круга, открывать можно всё", "the rest", 14); using var w = new ForbiddenWindow(); var t = Stopwatch.StartNew(); while (t.Elapsed.TotalSeconds < 2.7) { Assert.False(a.Has("WarningTitle"), "anything is allowed during a rest"); Thread.Sleep(100); }
+        Assert.Equal("Лететь дальше", a.Text("PauseButton")); Assert.InRange(Seconds(a.Text("Time")), 1, 300); AppDriver.Shot("Focus Rocket: полёт", "mini-rest"); a.Click("PauseButton"); Assert.Equal("круг 2 из 2, полёт пробный", a.Text("Note")); a.Text("WarningTitle"); AppDriver.Hotkey(); AppDriver.Until(() => w.Minimised, "the window is minimised");
+        Assert.Equal("Прибытие!", a.Text("ResultTitle", 20)); Assert.Equal("Учёбы было 50 мин, очков за полёт: 50.", a.Text("ResultLine")); using var s = new Store(a.Data); Assert.Equal(50, s.Points(), 6);
+    }
+
+    [Fact] public void In_English_there_is_no_Russian_word_on_any_screen()
+    {
+        var bad = new List<string>(); void Look(string where) { Thread.Sleep(250); bad.AddRange(AppDriver.AllTexts().Where(t => t != "Русский" && t.Any(c => c is >= '\u0400' and <= '\u04FF')).Select(t => where + ": " + t)); }
+        using var a = new AppDriver("en", null, (uint)Environment.ProcessId); Assert.Equal("On the way to the edge of space", a.Text("WayTitle", 20)); Look("home"); a.Click("Pomodoro"); Look("pomodoro"); a.Click("Length, minutes"); a.Click("25"); a.Click("Lists"); Look("lists"); a.Click("+ New list"); Look("new list"); a.Click("Delete"); a.Text("DialogTitle"); Look("dialog"); a.Click("DialogYes"); a.Click("Stop list"); Look("stop list"); a.Click("Flight");
+        using var w = new ForbiddenWindow(); a.Click("Start"); a.Text("CheckList"); Look("check"); a.Click("How to install"); Look("help"); a.Click("DialogNo"); a.Click("Fly"); a.Text("Time"); Look("flight"); w.Restore(); a.Text("WarningTitle"); Look("warning"); a.Click("It's for study · 3"); a.Click("PauseButton"); Look("pause"); a.Click("PauseButton"); a.Click("StopButton"); a.Text("AskTitle"); Look("question"); a.Click("Abort the flight");
+        Assert.Equal("Flight aborted", a.Text("ResultTitle")); Look("result"); a.Click("Русский"); Assert.Equal("Полёт сорван", a.Text("ResultTitle")); Assert.StartsWith("Полёт остановлен досрочно. Учёбы было", a.Text("ResultLine")); a.Click("English"); Assert.Equal("Flight aborted", a.Text("ResultTitle")); Assert.Empty(bad);
+    }
+
+    [Fact] public void Lists_are_made_copied_renamed_and_removed()
+    {
+        using var a = new AppDriver(1, s => { s.AddRule(1, new(Core.RuleKind.Site, "wikipedia.org", "wikipedia.org")); s.AddRule(1, new(Core.RuleKind.App, "winword.exe", "Word")); }); a.Text("WayTitle", 20); a.Click("Списки"); List<Subject> All() { using var s = new Store(a.Data); return s.Subjects(); } int Count(long id) { using var s = new Store(a.Data); return s.Rules(id).Count; }
+        a.Click("+ Новый список"); AppDriver.Until(() => All().Count == 2, "a new list"); Assert.Equal(("Новый список", "astronaut", 0), (All()[1].Name, All()[1].Icon, Count(All()[1].Id))); Thread.Sleep(200); a.SetValue("Название списка", "Физика"); a.Click("Сменить иконку"); a.Click("Комета"); AppDriver.Until(() => All()[1].Icon == "comet", "the icon"); a.Click("Мой первый список"); AppDriver.Until(() => All()[1].Name == "Физика", "the new name");
+        Thread.Sleep(200); a.Click("Сделать копию"); AppDriver.Until(() => All().Count == 3, "a copy"); Assert.Equal(("Мой первый список, копия", "rocket", 2), (All()[2].Name, All()[2].Icon, Count(All()[2].Id))); Thread.Sleep(200);
+        a.Click("Изменить wikipedia.org"); a.SetValue("Ссылка на сайт", "https://ru.wikipedia.org/wiki/Космос"); a.Click("Только эту страницу"); using (var s = new Store(a.Data)) AppDriver.Until(() => s.Rules(All()[2].Id)[0].Rule is { Kind: Core.RuleKind.Page, Value: "ru.wikipedia.org/wiki/Космос" }, "the changed address"); Assert.Equal(2, Count(1));
+        Thread.Sleep(200); a.Click("Удалить"); a.Text("DialogTitle"); a.Click("DialogYes"); AppDriver.Until(() => All().Count == 2, "the copy is removed"); a.Click("Физика"); Thread.Sleep(300); a.Click("Полёт"); Thread.Sleep(300); a.Click("Start"); Assert.StartsWith("Белый список «Физика» пока пуст.", a.Text("CheckList"));
+    }
+
     [Fact] public void After_a_reboot_the_flight_waits_and_can_go_on_or_be_given_up()
     {
         using var a = new AppDriver(20, For(60), (uint)Environment.ProcessId); a.Text("WayTitle", 20); a.Launch(); Thread.Sleep(1200); Assert.Single(AppDriver.Running()); // the second launch only shows the first one

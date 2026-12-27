@@ -7,7 +7,7 @@ using Microsoft.Win32;
 
 namespace FocusRocket.App;
 
-public sealed record FlightResult(bool Arrived, string Reason, double Minutes, double Gained, double Before, double After, IReadOnlyList<Rule> Permits, long SubjectId, bool Trial);
+public sealed record FlightResult(bool Arrived, BreakReason? Reason, string ReasonText, double Minutes, double Gained, double Before, double After, IReadOnlyList<Rule> Permits, long SubjectId, bool Trial);
 
 /// <summary>
 /// Puts everything together. Clicks, ticks, messages from Chrome and Windows all come here through
@@ -50,11 +50,12 @@ public sealed class Controller : IDisposable
     {
         _ui = ui; _speed = options.Speed; _only = options.Only; _restarts = options.Restarts;
         Store = new(options.Folder);
+        Loc.Use(Store.Setting("language"));
         Mute = options.Mute;
         if (Mute) Sounds.Volume = 0;
         bool newFiles = Extension.Prepare(options.Folder);
         if (options.Trace) _trace = s => File.AppendAllText(Path.Combine(options.Folder, "trace.log"), $"{DateTime.Now:HH:mm:ss.fff} {s}\n");
-        Chrome = new(a => _ui.BeginInvoke(a)) { Version = Extension.Version, NewFiles = newFiles, Trace = _trace };
+        Chrome = new(a => _ui.BeginInvoke(a)) { Version = Extension.Version, NewFiles = newFiles, FirstPort = options.Port, Trace = _trace };
         Chrome.Start();
         Chrome.TabGone += (peer, window) => { foreach (var (w, c) in Screen.Findings.SelectMany(f => f.Windows)) if (c is not null && c.Peer == peer && c.Id == window) Native.Minimise(w.Handle); };
         _timer = new(DispatcherPriority.Send, ui) { Interval = Step };
@@ -69,9 +70,11 @@ public sealed class Controller : IDisposable
     /// <summary>What is on the screen that the subject's list does not allow.</summary>
     public ScreenState LookBeforeStart(long subject) => ScreenJudge.Judge(Scan(), Chrome.Screen(), false, PolicyFor(subject, []));
 
-    public void Start(Subject subject, int minutes)
+    /// <param name="rounds">Pomodoro with so many rounds, or 0 for an ordinary flight.</param>
+    public void Start(Subject subject, int minutes, int rounds)
     {
-        var f = Flight.Start(subject.Id, subject.Name, minutes, Store.FlightCount() < TrialFlights, DateTimeOffset.Now);
+        bool trial = Store.FlightCount() < TrialFlights;
+        var f = rounds > 0 ? Flight.StartPomodoro(subject.Id, subject.Name, rounds, trial, DateTimeOffset.Now) : Flight.Start(subject.Id, subject.Name, minutes, trial, DateTimeOffset.Now);
         f.Data.HadLink = Chrome.Connected;
         Continue(f);
     }
@@ -158,7 +161,7 @@ public sealed class Controller : IDisposable
     {
         if (Flight is not { } f || f.Violators.FirstOrDefault(v => v.Key == key) is not { Permit: { } rule } v || f.Data.PermitsLeft <= 0) return;
         _policy!.Permit(rule);
-        CloseWarning("разрешено");
+        CloseWarning("permitted");
         f.Permit(v);
         if (f.Data.State == FlightState.Warning) OpenWarning(f);
         Save();
@@ -171,15 +174,15 @@ public sealed class Controller : IDisposable
         string app = found.Windows[0].Window.App.Key;
         Store.AddServiceWindow(app, found.Violator.Name);
         _policy!.Skip(app);
-        CloseWarning("служебное окно");
+        CloseWarning("service");
         f.Forgive(key);
         if (f.Data.State == FlightState.Warning) OpenWarning(f);
     }
 
     /// <summary>False when no pauses are left and the person has to decide.</summary>
-    public bool Pause() { if (Flight is not { } f) return true; if (f.Data.State == FlightState.Warning && f.Data.PausesLeft > 0) CloseWarning("пауза"); return f.TryPause(); }
+    public bool Pause() { if (Flight is not { } f) return true; if (f.Data.State == FlightState.Warning && f.Data.PausesLeft > 0) CloseWarning("pause"); return f.TryPause(); }
     public void EndPause() => Flight?.EndPause();
-    public void Break(BreakReason reason) { CloseWarning("срыв"); Flight?.Break(reason); }
+    public void Break(BreakReason reason) { CloseWarning("broken"); Flight?.Break(reason); }
 
     void OnFlight(FlightEvent e)
     {
@@ -187,10 +190,12 @@ public sealed class Controller : IDisposable
         switch (e)
         {
             case FlightEvent.WarningStarted: Stuck = false; _returned = false; OpenWarning(f); Sounds.Play(Signal.Warning); break;
-            case FlightEvent.WarningCleared: Stuck = false; CloseWarning("убрано"); break;
-            case FlightEvent.TrialWouldBreak: CloseWarning("пробный полёт"); break;
+            case FlightEvent.WarningCleared: Stuck = false; CloseWarning("cleared"); break;
+            case FlightEvent.TrialWouldBreak: CloseWarning("trial"); break;
             case FlightEvent.PauseStarted: KeepAwake(false); break;
             case FlightEvent.PauseEnded: KeepAwake(true); break;
+            case FlightEvent.RestStarted: Sounds.Play(Signal.Rest); break;
+            case FlightEvent.RestEnded: Sounds.Play(Signal.Back); break;
             case FlightEvent.Arrived or FlightEvent.Broken: Finish(f); return;
         }
         Save();
@@ -209,7 +214,7 @@ public sealed class Controller : IDisposable
     void Finish(Flight f)
     {
         _timer.Stop();
-        CloseWarning("срыв");
+        CloseWarning("broken");
         double before = Store.Points();
         Store.Finish(f.Data, f.Points);
         Chrome.Watch(false);
@@ -217,14 +222,7 @@ public sealed class Controller : IDisposable
         bool arrived = f.Data.State == FlightState.Arrived;
         Sounds.Play(arrived ? Signal.Arrived : Signal.Broken);
         Flight = null; _policy = null;
-        string reason = f.Data.Reason switch
-        {
-            BreakReason.Countdown => $"{(f.Data.ReasonText.Length > 0 ? f.Data.ReasonText : "Лишнее окно")}: на экране дольше отсчёта.",
-            BreakReason.ExtraPause => "Взята лишняя пауза.",
-            BreakReason.Stopped => "Полёт остановлен досрочно.",
-            _ => "",
-        };
-        Finished?.Invoke(new(arrived, reason, f.Data.Studied.TotalMinutes, f.Points, before, before + f.Points, [.. f.Data.Permits], f.Data.SubjectId, f.Data.Trial));
+        Finished?.Invoke(new(arrived, f.Data.Reason, f.Data.ReasonText, f.Data.Studied.TotalMinutes, f.Points, before, before + f.Points, [.. f.Data.Permits], f.Data.SubjectId, f.Data.Trial));
     }
 
     void Save() { if (Flight is { Finished: false } f) { Store.SaveCurrent(f.Data); _saved = _clock.Elapsed; } }

@@ -18,10 +18,15 @@ sealed class AppDriver : IDisposable
     public string Data { get; } = Path.Combine(Path.GetTempPath(), "focus-rocket-screen-" + Guid.NewGuid().ToString("N"));
     readonly string _args;
 
+    // A stopped run could not clean up after itself
+    static AppDriver() { foreach (var d in Directory.GetDirectories(Path.GetTempPath(), "focus-rocket-screen-*")) if (Directory.GetLastWriteTime(d) < DateTime.Now.AddMinutes(-3)) try { Directory.Delete(d, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+
     /// <param name="prepare">Fills the lists before the program starts.</param>
     public AppDriver(double speed, Action<Store> prepare, params uint[] watch) : this(speed, watch, prepare) { }
     public AppDriver(double speed, params uint[] watch) : this(speed, watch, null) { }
-    AppDriver(double speed, uint[] watch, Action<Store>? prepare) { if (prepare is not null) using (var s = new Store(Data)) prepare(s); _args = $"--speed {speed.ToString(System.Globalization.CultureInfo.InvariantCulture)} --only {string.Join(',', watch.Append(4u))} --mute --trace"; Launch(); }
+    AppDriver(double speed, uint[] watch, Action<Store>? prepare) { using (var s = new Store(Data, "ru")) prepare?.Invoke(s); _args = $"--speed {speed.ToString(System.Globalization.CultureInfo.InvariantCulture)} --only {string.Join(',', watch.Append(4u))} --mute --trace --port 47821"; Launch(); }
+    /// <summary>New data in another language, as a new person would have.</summary>
+    public AppDriver(string language, Action<Store>? prepare = null, uint watch = 4) { using (var s = new Store(Data, language)) prepare?.Invoke(s); _args = $"--speed 60 --only {watch} --mute --port 47821"; Launch(); }
 
     public void Launch() { var i = new ProcessStartInfo(Exe, $"--data \"{Data}\"") { UseShellExecute = false }; i.Environment["DOTNET_ROOT"] = Path.Combine(Root, ".tools", "dotnet"); i.Environment["FOCUS_ROCKET_TEST"] = _args; Process.Start(i)!.Dispose(); }
 
@@ -30,6 +35,7 @@ sealed class AppDriver : IDisposable
     static IEnumerable<AutomationElement> Windows() => Running().SelectMany(p => AutomationElement.RootElement.FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ProcessIdProperty, p.Id)).Cast<AutomationElement>());
 
     static AutomationElement? Find(Condition c) { foreach (var w in Windows()) try { if (w.FindFirst(TreeScope.Descendants, c) is { } e && !e.Current.IsOffscreen) return e; } catch (ElementNotAvailableException) { } return null; }
+    static IEnumerable<AutomationElement> FindAll(Condition c) => Windows().SelectMany(w => w.FindAll(TreeScope.Descendants, c).Cast<AutomationElement>()).Where(e => !e.Current.IsOffscreen);
     static Condition ById(string id) => new PropertyCondition(AutomationElement.AutomationIdProperty, id);
     static Condition ByName(string name) => new PropertyCondition(AutomationElement.NameProperty, name);
 
@@ -47,15 +53,22 @@ sealed class AppDriver : IDisposable
 
     public string Text(string id, double seconds = 8) => Wait(() => Find(ById(id)), id, seconds).Current.Name.Replace('\u00A0', ' ');
     public bool Has(string id) => Find(ById(id)) is not null;
+    /// <summary>Everything a person can read in the windows of the program.</summary>
+    public static List<string> AllTexts() => [.. Windows().SelectMany(w => w.FindAll(TreeScope.Subtree, System.Windows.Automation.Condition.TrueCondition).Cast<AutomationElement>()).Where(e => !e.Current.IsOffscreen).SelectMany(e => new[] { e.Current.Name, e.Current.HelpText, e.TryGetCurrentPattern(ValuePattern.Pattern, out var v) ? ((ValuePattern)v).Current.Value : "" }).Where(t => t.Length > 0).Distinct()];
     public bool Shows(string name) => Find(ByName(name)) is not null;
 
+    static bool CanPress(AutomationElement e) => (bool)e.GetCurrentPropertyValue(AutomationElement.IsInvokePatternAvailableProperty) || (bool)e.GetCurrentPropertyValue(AutomationElement.IsSelectionItemPatternAvailableProperty);
+
+    /// <summary>Presses what has this name; when several things have it, the first that can be pressed.</summary>
     public void Click(string nameOrId)
     {
-        var e = Wait(() => Find(new OrCondition(ById(nameOrId), ByName(nameOrId))), nameOrId);
-        while (e is not null && !(bool)e.GetCurrentPropertyValue(AutomationElement.IsInvokePatternAvailableProperty) && !(bool)e.GetCurrentPropertyValue(AutomationElement.IsSelectionItemPatternAvailableProperty)) e = TreeWalker.ControlViewWalker.GetParent(e);
-        if ((bool)e!.GetCurrentPropertyValue(AutomationElement.IsInvokePatternAvailableProperty)) ((InvokePattern)e.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); else ((SelectionItemPattern)e.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        var e = Wait(() => FindAll(new OrCondition(ById(nameOrId), ByName(nameOrId))).Select(Pressable).FirstOrDefault(x => x is not null), "something to press: " + nameOrId);
+        if ((bool)e.GetCurrentPropertyValue(AutomationElement.IsInvokePatternAvailableProperty)) ((InvokePattern)e.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); else ((SelectionItemPattern)e.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        static AutomationElement? Pressable(AutomationElement? e) { for (int i = 0; e is not null && i < 4; i++) { if (CanPress(e)) return e; e = TreeWalker.ControlViewWalker.GetParent(e); } return null; }
     }
 
+    /// <summary>Without taking the keyboard.</summary>
+    public void SetValue(string name, string text) => ((ValuePattern)Wait(() => Find(new OrCondition(ById(name), ByName(name))), name).GetCurrentPattern(ValuePattern.Pattern)).SetValue(text);
     public void Type(string name, string text) { var e = Wait(() => Find(new OrCondition(ById(name), ByName(name))), name); e.SetFocus(); Thread.Sleep(80); ((ValuePattern)e.GetCurrentPattern(ValuePattern.Pattern)).SetValue(text); }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint message, IntPtr w, IntPtr l);
@@ -70,9 +83,12 @@ sealed class AppDriver : IDisposable
     public static string Shots => Directory.CreateDirectory(Path.Combine(Root, ".tools", "shots")).FullName;
 
     /// <summary>A picture of one window for looking at it, kept in .tools/shots.</summary>
-    public static void Shot(string title, string file)
+    /// <summary>An open list or a set of icons is a window of its own: it is found by something inside it.</summary>
+    public static void ShotPopup(string inside, string file) { var e = Find(ByName(inside)); while (e is not null && e.Current.NativeWindowHandle == 0) e = TreeWalker.RawViewWalker.GetParent(e); if (e is not null) Shot(e.Current.NativeWindowHandle, file); }
+    public static void Shot(string title, string file) => Shot(Handle(title), file);
+    static void Shot(IntPtr h, string file)
     {
-        IntPtr h = Handle(title); if (h == 0) return;
+        if (h == 0) return;
         Native.SetThreadDpiAwarenessContext(-4); Native.DwmGetRect(h, 9, out RECT r, 16); if (r.IsEmpty) return;
         using var b = new Bitmap(r.Width, r.Height); using (var g = Graphics.FromImage(b)) { var dc = g.GetHdc(); PrintWindow(h, dc, 2); g.ReleaseHdc(dc); } // the window alone, never what lies over it
         b.Save(Path.Combine(Shots, file + ".png"));

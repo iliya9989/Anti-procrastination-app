@@ -55,7 +55,7 @@ public class JudgeTests
 
 public class LinkTests
 {
-    static async Task<(ChromeLink link, BlockingCollection<Action> queue)> Start() { var q = new BlockingCollection<Action>(); var l = new ChromeLink(q.Add); Assert.True(l.Start()); await Task.Yield(); return (l, q); }
+    static async Task<(ChromeLink link, BlockingCollection<Action> queue)> Start() { var q = new BlockingCollection<Action>(); var l = new ChromeLink(q.Add) { FirstPort = 47831 }; Assert.True(l.Start()); await Task.Yield(); return (l, q); }
     static async Task<ClientWebSocket> Connect(ChromeLink l, string origin) { var c = new ClientWebSocket(); c.Options.SetRequestHeader("Origin", origin); await c.ConnectAsync(new Uri($"ws://127.0.0.1:{l.Port}/chrome"), new CancellationTokenSource(3000).Token); return c; }
     static void Next(BlockingCollection<Action> q, int n = 1) { for (int i = 0; i < n; i++) { Assert.True(q.TryTake(out var a, 3000), "nothing came"); a!(); } }
     static Task Say(ClientWebSocket c, string json) => c.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, default);
@@ -80,15 +80,34 @@ public class LinkTests
 public sealed class StoreTests : IDisposable
 {
     readonly string _dir = Path.Combine(Path.GetTempPath(), "focus-rocket-test-" + Guid.NewGuid().ToString("N"));
-    Store New() => new(_dir);
+    Store New() => new(_dir, "ru");
     public void Dispose() { if (Directory.Exists(_dir)) Directory.Delete(_dir, true); }
 
     static FlightData Flown(double minutes, FlightState state) { var f = Flight.Start(1, "Algebra", 50, false, DateTimeOffset.Now); f.Tick(TimeSpan.FromMinutes(minutes), new DateOnly(2026, 12, 30)); f.Data.State = state; return f.Data; }
 
-    [Fact] public void Starts_with_the_first_lists()
+    [Theory] [InlineData("ru", "Мой первый список")] [InlineData("en", "My first list")]
+    public void New_data_have_one_empty_list_and_a_stop_list(string language, string name)
     {
-        using var s = New(); var subjects = s.Subjects(); Assert.Equal(["Algebra a početní příklady", "Physical Geography", "Introduction to Art History"], subjects.Select(x => x.Name));
-        Assert.Contains(s.Rules(subjects[2].Id), r => r.Rule.Title == "IntelliJ IDEA"); Assert.Contains(s.Rules(null), r => r.Rule.Title == "Telegram"); Assert.Equal(0, s.Points());
+        using var s = new Store(_dir, language); Assert.Equal(new Subject(1, name, "rocket"), Assert.Single(s.Subjects())); Assert.Empty(s.Rules(1)); Assert.Equal(language, s.Setting("language"));
+        Assert.Contains(s.Rules(null), r => r.Rule.Title == "Telegram"); Assert.Equal(0, s.Points()); long second = s.AddSubject("Физика", "comet"); Assert.Empty(s.Rules(second)); Assert.Equal("comet", s.Subjects()[1].Icon);
+    }
+
+    [Fact] public void Data_of_the_first_release_are_upgraded_and_nothing_is_lost()
+    {
+        Directory.CreateDirectory(_dir); File.Copy(Path.Combine(AppContext.BaseDirectory, "release-0.1.0.db"), Path.Combine(_dir, "focus-rocket.db"));
+        using (var s = new Store(_dir, "en"))
+        {
+            Assert.Equal([("Algebra a početní příklady", "rocket"), ("Physical Geography", "astronaut"), ("Introduction to Art History", "satellite")], s.Subjects().Select(x => (x.Name, x.Icon)));
+            Assert.Contains(s.Rules(3), r => r.Rule.Title == "IntelliJ IDEA"); Assert.Equal(8, s.Rules(1).Count); Assert.Equal((10.0, 1L), (s.Points(), s.FlightCount())); Assert.Equal(("ru", "10"), (s.Setting("language"), s.Setting("minutes")));
+            Assert.Equal(["permitted", "service", "pause", "broken", "cleared", "trial"], s.Outcomes()); s.Finish(Flown(50, FlightState.Arrived), 50); Assert.Equal(60, s.Points());
+        }
+        Assert.True(File.Exists(Path.Combine(_dir, "backups", "before-version-2.db"))); using var again = New(); Assert.Equal(60, again.Points());
+    }
+
+    [Fact] public void An_edited_rule_stays_in_its_place()
+    {
+        Rule R(string v) => new(RuleKind.Site, v, v); using var s = New(); foreach (var v in new[] { "a.org", "b.org", "c.org" }) s.AddRule(1, R(v)); var ids = s.Rules(1).Select(r => r.Id).ToList();
+        s.ReplaceRule(ids[1], R("new.org")); Assert.Equal(["a.org", "new.org", "c.org"], s.Rules(1).Select(r => r.Rule.Value)); s.ReplaceRule(ids[1], R("c.org")); Assert.Equal(["a.org", "c.org"], s.Rules(1).Select(r => r.Rule.Value));
     }
 
     [Fact] public void A_finished_flight_is_counted_exactly_once()
@@ -101,14 +120,14 @@ public sealed class StoreTests : IDisposable
         var d = Flown(12, FlightState.Flying); using (var s = New()) s.SaveCurrent(d); using var again = New(); var back = again.LoadCurrent()!; Assert.Equal(d.Id, back.Id); Assert.Equal(12, back.Studied.TotalMinutes, 6); Assert.Equal(720, back.SecondsByDay["2026-12-30"], 6);
     }
 
-    [Fact] public void A_removed_subject_keeps_its_flights() { using var s = New(); s.Finish(Flown(50, FlightState.Arrived), 50); s.HideSubject(1); Assert.Equal(2, s.Subjects().Count); Assert.Equal(50, s.Points()); }
-    [Fact] public void A_copy_has_the_same_rules_and_no_doubles() { using var s = New(); long id = s.CopySubject(1, "Копия"); Assert.Equal(s.Rules(1).Select(r => r.Rule), s.Rules(id).Select(r => r.Rule)); int n = s.Rules(id).Count; s.AddRule(id, s.Rules(id)[0].Rule); Assert.Equal(n, s.Rules(id).Count); }
+    [Fact] public void A_removed_subject_keeps_its_flights() { using var s = New(); s.AddSubject("Физика", "star"); s.Finish(Flown(50, FlightState.Arrived), 50); s.HideSubject(1); Assert.Equal("Физика", Assert.Single(s.Subjects()).Name); Assert.Equal(50, s.Points()); }
+    [Fact] public void A_copy_has_the_same_rules_and_no_doubles() { using var s = New(); s.AddRule(1, new(RuleKind.Site, "wikipedia.org", "")); s.AddRule(1, new(RuleKind.App, "winword.exe", "Word")); s.SetIcon(1, "ufo"); long id = s.CopySubject(1, "Копия"); Assert.Equal("ufo", s.Subjects()[1].Icon); Assert.Equal(2, s.Rules(id).Count); Assert.Equal(s.Rules(1).Select(r => r.Rule), s.Rules(id).Select(r => r.Rule)); int n = s.Rules(id).Count; s.AddRule(id, s.Rules(id)[0].Rule); Assert.Equal(n, s.Rules(id).Count); }
     [Fact] public void A_daily_copy_is_made() { using (New()) { } Assert.Single(Directory.GetFiles(Path.Combine(_dir, "backups"))); }
     [Fact] public void Settings_are_remembered() { using (var s = New()) { s.SetSetting("volume", "0.4"); s.SetSetting("volume", "0.5"); } using var t = New(); Assert.Equal("0.5", t.Setting("volume")); Assert.Null(t.Setting("none")); }
 }
 
 public class SoundTests
 {
-    [Theory] [InlineData(Signal.Arrived)] [InlineData(Signal.Warning)] [InlineData(Signal.Broken)]
+    [Theory] [InlineData(Signal.Arrived)] [InlineData(Signal.Warning)] [InlineData(Signal.Broken)] [InlineData(Signal.Rest)] [InlineData(Signal.Back)]
     public void Signals_are_real_sound(Signal s) { var w = Sounds.Render(s, .5); Assert.Equal("RIFF", Encoding.ASCII.GetString(w, 0, 4)); Assert.InRange(w.Length, 44100, 44100 * 4); Assert.True(Enumerable.Range(0, (w.Length - 44) / 2).Max(i => Math.Abs((int)BitConverter.ToInt16(w, 44 + i * 2))) > 2000); }
 }

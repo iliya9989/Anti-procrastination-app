@@ -3,7 +3,7 @@ using System.Media;
 
 namespace FocusRocket.App.Platform;
 
-public enum Signal { Arrived, Warning, Broken }
+public enum Signal { Arrived, Warning, Broken, Rest, Back }
 
 /// <summary>The signals chosen in the mockup, built from simple waves: no sound files are needed.</summary>
 public sealed class Sounds
@@ -16,6 +16,8 @@ public sealed class Sounds
     {
         [Signal.Arrived] = [new(262, 0, .45, Wave.Saw, .25, 1047), new(1047, .45, .12, Wave.Square, .4), new(1319, .57, .12, Wave.Square, .4), new(1568, .69, .5, Wave.Square, .4)],
         [Signal.Warning] = [new(0, 0, .14, Wave.Noise, .45), new(440, .14, .16, Wave.Square, .45), new(330, .32, .3, Wave.Square, .45)],
+        [Signal.Rest] = [new(784, 0, .16, Wave.Square, .28), new(587, .18, .16, Wave.Square, .28), new(494, .36, .45, Wave.Square, .26)], // three steps down: a rest between the rounds
+        [Signal.Back] = [new(494, 0, .12, Wave.Square, .3), new(659, .14, .12, Wave.Square, .32), new(880, .28, .34, Wave.Square, .34)], // three steps up: the next round
         [Signal.Broken] = [new(620, 0, .95, Wave.Saw, .4, 70), new(0, .82, .5, Wave.Noise, .55)],
     };
 

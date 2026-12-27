@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Focus Rocket",
-  "version": "0.1.0",
-  "description": "Сообщает программе Focus Rocket на этом же компьютере, какая вкладка открыта. Работает только во время полёта.",
+  "version": "0.1.1",
+  "default_locale": "en",
+  "description": "__MSG_description__",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAm2MWBW0DaObnQhT9IuljIrGL0b18zwG2b+CYcqMSw0BxY45o+JIbgPAiFweUQ6vF3HJW1/j6jpEzTLT4jUpYJb9V17ISwFTWodjkdLL2+s9oib4UuXNKOSO/AJnuMNPYyfUpTeRkPNt4IKFYdRmyuRq4t1teOJt7u/Avq2TDyDajOFWVwwdmRyktZt8wzl896unucU03YjbftuuFrN3RAR1GKFNNt0lutoqEVUuL1DDBmcVOXViOdP5gk/Y8CJYlW44joFrxkVjdUM4f5WqvnK3dZRKIXSXnaqKrYrw15UeRKsWX4aShTJPw65ts+Yk7NA3F1dWBUPpBCrLX2zGx7wIDAQAB",
   "minimum_chrome_version": "116",
   "permissions": [

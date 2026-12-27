@@ -5,7 +5,7 @@ public enum RuleKind { App, Site, Section, Page, Channel, Video }
 /// <summary>One line of a white list or of the stop list.</summary>
 /// <param name="Value">Program key, host, host/path, full page, @channel or video id, depending on the kind.</param>
 /// <param name="Title">What the person sees in the list.</param>
-public sealed record Rule(RuleKind Kind, string Value, string Title);
+public sealed record Rule(RuleKind Kind, string Value, string Title) { public override string ToString() => Title; }
 
 /// <summary>A program is recognised by file name and product, not by folder: updates move folders.</summary>
 public sealed record AppId(string Exe, string Product = "", string Package = "")
@@ -41,8 +41,6 @@ public sealed record Verdict(VerdictKind Kind, string Key = "", string Name = ""
 /// <summary>Decides what may be on the screen: the subject's white list, permissions given during the flight, the stop list.</summary>
 public sealed class AccessPolicy(IEnumerable<Rule> whiteList, IEnumerable<Rule> stopList, IEnumerable<string>? serviceWindows = null)
 {
-    public const string OnStopList = "В стоп-списке, разрешить посреди полёта нельзя";
-
     // Windows itself: desktop, taskbar, Start, Explorer, settings, dialogs
     static readonly HashSet<string> WindowsApps = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -66,7 +64,7 @@ public sealed class AccessPolicy(IEnumerable<Rule> whiteList, IEnumerable<Rule> 
         if (WindowsApps.Contains(app.Exe) || _service.Any(app.Is) || _white.Any(r => r.Kind == RuleKind.App && app.Is(r.Value))) return Verdict.Allowed;
         string name = app.Product.Length > 0 ? app.Product : app.Exe;
         bool stop = _stop.Any(r => r.Kind == RuleKind.App && app.Is(r.Value));
-        return new(VerdictKind.Forbidden, "app:" + app.Key, name, stop ? OnStopList : "Программы нет в белом списке", new Rule(RuleKind.App, app.Key, name), stop);
+        return new(VerdictKind.Forbidden, "app:" + app.Key, name, Loc.T(stop ? "why.stop" : "why.app"), new Rule(RuleKind.App, app.Key, name), stop);
     }
 
     public Verdict Judge(TabInfo tab)
@@ -76,7 +74,7 @@ public sealed class AccessPolicy(IEnumerable<Rule> whiteList, IEnumerable<Rule> 
         var yt = YouTubePage.From(a);
         bool stop = _stop.Any(r => Covers(r, a));
         if (yt.Place != YouTubePlace.NotYouTube) return JudgeYouTube(tab, yt, stop);
-        return new(VerdictKind.Forbidden, "site:" + a.Host, a.Host, stop ? OnStopList : "Сайта нет в белом списке", new Rule(RuleKind.Site, a.Host, a.Host), stop);
+        return new(VerdictKind.Forbidden, "site:" + a.Host, a.Host, Loc.T(stop ? "why.stop" : "why.site"), new Rule(RuleKind.Site, a.Host, a.Host), stop);
     }
 
     Verdict JudgeYouTube(TabInfo tab, YouTubePage yt, bool stop)
@@ -93,15 +91,15 @@ public sealed class AccessPolicy(IEnumerable<Rule> whiteList, IEnumerable<Rule> 
                     if (channels.Exists(c => IsChannel(tab, c))) return Verdict.Allowed;
                     // A channel has two names, @name and UC…, and they may come one after another
                     if (channels.Exists(c => (c.StartsWith('@') ? tab.ChannelHandle : tab.ChannelId).Length == 0))
-                        return tab.Channel is ChannelState.NotAsked or ChannelState.Pending ? new(VerdictKind.Waiting, "yt:" + yt.Id, "YouTube") : new(VerdictKind.Unknown, "yt:" + yt.Id, "YouTube", "Не удалось узнать, чей это канал");
+                        return tab.Channel is ChannelState.NotAsked or ChannelState.Pending ? new(VerdictKind.Waiting, "yt:" + yt.Id, "YouTube") : new(VerdictKind.Unknown, "yt:" + yt.Id, "YouTube", Loc.T("why.channel"));
                 }
                 string title = CleanTitle(tab.Title);
                 stop |= _stop.Any(r => r.Kind == RuleKind.Video && r.Value == yt.Id || r.Kind == RuleKind.Channel && IsChannel(tab, r.Value));
-                return new(VerdictKind.Forbidden, "yt:" + yt.Id, "YouTube: " + (title.Length > 0 ? title : "видео"), stop ? OnStopList : "Этого видео нет в белом списке", new Rule(RuleKind.Video, yt.Id, "YouTube: " + (title.Length > 0 ? title : yt.Id)), stop);
+                return new(VerdictKind.Forbidden, "yt:" + yt.Id, title.Length > 0 ? "YouTube: " + title : Loc.T("name.video"), Loc.T(stop ? "why.stop" : "why.video"), new Rule(RuleKind.Video, yt.Id, "YouTube: " + (title.Length > 0 ? title : yt.Id)), stop);
             case YouTubePlace.Shorts:
-                return new(VerdictKind.Forbidden, "yt:shorts", "YouTube: Shorts", "Shorts запрещены, даже если разрешён канал");
+                return new(VerdictKind.Forbidden, "yt:shorts", Loc.T("name.shorts"), Loc.T("why.shorts"));
             default:
-                return new(VerdictKind.Forbidden, "yt:other", yt.Place == YouTubePlace.Channel ? "YouTube: чужой канал" : "YouTube: главная, поиск или подписки", "Разрешить посреди полёта можно только отдельное видео");
+                return new(VerdictKind.Forbidden, "yt:other", Loc.T(yt.Place == YouTubePlace.Channel ? "name.otherChannel" : "name.youtube"), Loc.T("why.youtube"));
         }
     }
 
@@ -137,18 +135,18 @@ public sealed class AccessPolicy(IEnumerable<Rule> whiteList, IEnumerable<Rule> 
 /// <summary>Turns a pasted link into the choices the list editor offers, from the widest to the narrowest.</summary>
 public static class RuleChoices
 {
-    public sealed record Choice(string Text, Rule? Rule, string? VideoIdForChannel = null);
+    public sealed record Choice(string Text, Rule? Rule, string? VideoIdForChannel = null) { public override string ToString() => Text; }
 
     public static IReadOnlyList<Choice> For(string? link)
     {
         if (WebAddress.Parse(link) is not { } a) return [];
         var yt = YouTubePage.From(a);
         if (yt.Place == YouTubePlace.Video)
-            return [new("Весь канал этого видео", null, yt.Id), new("Только это видео", new Rule(RuleKind.Video, yt.Id, "YouTube: видео " + yt.Id))];
-        if (yt.Place == YouTubePlace.Channel) return [new("Канал " + yt.Id, new Rule(RuleKind.Channel, yt.Id, "YouTube: " + yt.Id))];
-        var res = new List<Choice> { new("Весь сайт " + a.Host, new Rule(RuleKind.Site, a.Host, a.Host)) };
-        if (a.Depth > 1) res.Add(new("Раздел " + a.Host + a.FirstSection, new Rule(RuleKind.Section, a.Host + a.FirstSection, a.Host + a.FirstSection)));
-        if (a.Depth > 0 || a.Query.Count > 0) res.Add(new("Только эту страницу", new Rule(RuleKind.Page, a.Page, a.Page)));
+            return [new(Loc.T("choice.channelOf"), null, yt.Id), new(Loc.T("choice.video"), new Rule(RuleKind.Video, yt.Id, "YouTube: " + yt.Id))];
+        if (yt.Place == YouTubePlace.Channel) return [new(Loc.T("choice.channel", yt.Id), new Rule(RuleKind.Channel, yt.Id, "YouTube: " + yt.Id))];
+        var res = new List<Choice> { new(Loc.T("choice.site", a.Host), new Rule(RuleKind.Site, a.Host, a.Host)) };
+        if (a.Depth > 1) res.Add(new(Loc.T("choice.section", a.Host + a.FirstSection), new Rule(RuleKind.Section, a.Host + a.FirstSection, a.Host + a.FirstSection)));
+        if (a.Depth > 0 || a.Query.Count > 0) res.Add(new(Loc.T("choice.page"), new Rule(RuleKind.Page, a.Page, a.Page)));
         return res;
     }
 }

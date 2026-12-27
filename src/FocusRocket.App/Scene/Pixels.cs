@@ -1,3 +1,5 @@
+using System.IO.Compression;
+
 namespace FocusRocket.App.Scene;
 
 /// <summary>A small picture made of whole pixels, later enlarged without smoothing. Colours are 0xAARRGGBB.</summary>
@@ -63,48 +65,23 @@ static class Pixels
 
     // ---- planets ----
 
-    /// <summary>What lies on every point of a ball: which colours and how much lighter or darker.</summary>
+    /// <summary>What lies on every point of a ball: which colours and how much lighter or darker. The maps follow the real ones and are made by design/planets/make.py.</summary>
     public sealed class Surface
     {
         public readonly byte[] Material = new byte[TextureWidth * TextureHeight];
         public readonly float[] Shift = new float[TextureWidth * TextureHeight];
 
-        public Surface(Func<double, double, double, double, (int material, double shift)> at)
+        public Surface(string name)
         {
-            Parallel.For(0, TextureHeight, v =>
-            {
-                double a = (v + .5) / TextureHeight * Math.PI - Math.PI / 2;
-                for (int u = 0; u < TextureWidth; u++)
-                {
-                    double o = (double)u / TextureWidth * 2 * Math.PI;
-                    var (m, s) = at(Math.Cos(a) * Math.Sin(o), Math.Sin(a), Math.Cos(a) * Math.Cos(o), a);
-                    Material[v * TextureWidth + u] = (byte)m; Shift[v * TextureWidth + u] = (float)s;
-                }
-            });
+            using var file = typeof(Surface).Assembly.GetManifestResourceStream($"FocusRocket.App.Assets.Planets.{name}.map") ?? throw new ArgumentException("no map of " + name);
+            using var z = new ZLibStream(file, CompressionMode.Decompress);
+            var shift = new byte[Shift.Length];
+            z.ReadExactly(Material); z.ReadExactly(shift);
+            for (int i = 0; i < shift.Length; i++) Shift[i] = (sbyte)shift[i] / 100f;
         }
-    }
 
-    public static Surface Earth(double seed) => new((x, y, z, a) =>
-    {
-        double h = Clouds(x * 1.7 + seed, y * 1.7, z * 1.7, 5), dry = Clouds(x * 2.5, y * 2.5 + seed, z * 2.5, 3), ice = Math.Abs(a) + (h - .5) * .5;
-        return ice > 1.22 ? (3, .08) : h > .525 ? (dry > .52 || Math.Abs(a) < .25 && dry > .46 ? 2 : 1, (h - .56) * 1.2) : (0, h > .49 ? .1 : 0);
-    });
-
-    public static Surface Cloudy(double seed) => new((x, y, z, _) => { double d = Clouds(x * 2.1, y * 4.6 + seed, z * 2.1, 5) - .575; return (d > 0 ? 1 : 0, d * 2.2 - .16); });
-
-    public static Surface Craters(int seed, int count = 46, double big = .3, double sea = .54)
-    {
-        var c = Enumerable.Range(0, count).Select(i =>
-        {
-            double y = Hash(i, seed, 1) * 2 - 1, o = Hash(i, seed, 2) * 6.283, q = Math.Sqrt(1 - y * y);
-            return (x: q * Math.Sin(o), y, z: q * Math.Cos(o), r: .07 + Math.Pow(Hash(i, seed, 3), 3) * big);
-        }).ToArray();
-        return new((x, y, z, _) =>
-        {
-            double s = Clouds(x * 1.4 + seed, y * 1.4, z * 1.4, 4) > sea ? -.17 : 0;
-            foreach (var k in c) { double d = Math.Acos(Math.Clamp(x * k.x + y * k.y + z * k.z, -1, 1)) / k.r; if (d < .72) s = -.2; else if (d < 1.08) s = .15; }
-            return (0, s);
-        });
+        /// <summary>What is at this place: longitude from -180 to 180, latitude from -90 to 90.</summary>
+        public int At(double longitude, double latitude) => Material[Math.Min(TextureHeight - 1, (int)((90 - latitude) / 180 * TextureHeight)) * TextureWidth + ((int)Math.Floor((longitude + 180) / 360 * TextureWidth) & TextureWidth - 1)];
     }
 
     /// <summary>A lit ball that can turn. Everything that does not depend on the turn is counted once.</summary>
@@ -124,13 +101,15 @@ static class Pixels
                 double nx = x / (radius + .5), ny = y / (radius + .5), q = nx * nx + ny * ny;
                 if (q >= 1) continue;
                 double nz = Math.Sqrt(1 - q), l = (nx * light[0] + ny * light[1] + nz * light[2]) / L, ax = nx * ct + ny * st, a0 = ny * ct - nx * st, ay = a0 * cp + nz * sp, az = nz * cp - a0 * sp;
-                p.Add(new(x, y, (float)((Math.Atan2(ax, az) / 6.28319 + 1) * TextureWidth), Math.Min(TextureHeight - 1, (int)Math.Floor((Math.Asin(Math.Clamp(ay, -1, 1)) / Math.PI + .5) * TextureHeight)) * TextureWidth, (float)l));
+                p.Add(new(x, y, (float)((Math.Atan2(ax, az) / 6.28319 + 1.5) * TextureWidth), Math.Min(TextureHeight - 1, (int)Math.Floor((Math.Asin(Math.Clamp(ay, -1, 1)) / Math.PI + .5) * TextureHeight)) * TextureWidth, (float)l));
             }
             _points = [.. p];
         }
 
-        public void Draw(Canvas b, int cx, int cy, double turn = 0, double cloudTurn = 0)
+        /// <param name="longitude">What is in the middle. Planets turn to the east, so for a person in space it goes down with time.</param>
+        public void Draw(Canvas b, int cx, int cy, double longitude = 0, double cloudLongitude = 0)
         {
+            double turn = longitude / 360 * TextureWidth, cloudTurn = cloudLongitude / 360 * TextureWidth;
             foreach (var p in _points)
             {
                 int x = cx + p.X, y = cy + p.Y;

@@ -24,6 +24,7 @@
     <Page Include="App.xaml" />
     <Resource Include="Fonts/*.ttf" />
     <Resource Include="Assets/rocket.ico" />
+    <EmbeddedResource Include="Assets/Planets/*.map" />
     <Content Include="../extension/**" Exclude="../extension/ID.txt" LinkBase="extension" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <ProjectReference Include="../FocusRocket.Core/FocusRocket.Core.csproj" />

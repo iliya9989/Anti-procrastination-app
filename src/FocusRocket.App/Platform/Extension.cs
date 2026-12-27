@@ -19,9 +19,10 @@ static class Extension
         string to = Folder(data);
         bool first = !Directory.Exists(to), changed = false;
         Directory.CreateDirectory(to);
-        foreach (var f in Directory.GetFiles(Bundled))
+        foreach (var f in Directory.GetFiles(Bundled, "*", SearchOption.AllDirectories))
         {
-            string copy = Path.Combine(to, Path.GetFileName(f));
+            string copy = Path.Combine(to, Path.GetRelativePath(Bundled, f));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
             if (File.Exists(copy) && File.ReadAllBytes(copy).AsSpan().SequenceEqual(File.ReadAllBytes(f))) continue;
             File.Copy(f, copy, true);
             changed = true;

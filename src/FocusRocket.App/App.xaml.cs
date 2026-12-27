@@ -58,7 +58,7 @@ public partial class App(Options options) : Application
         string log = Path.Combine(options.Folder, "errors.log");
         try { Directory.CreateDirectory(options.Folder); File.AppendAllText(log, $"{DateTimeOffset.Now:O}\n{x}\n\n"); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         // In a flight the watchdog brings the program back by itself, otherwise the person has to know
-        if (_c?.Flight is null) MessageBox.Show($"Программа закрывается из-за ошибки. Очки и списки сохранены.\n\n{x?.Message}\n\nПодробности записаны в файл\n{log}", "Focus Rocket", MessageBoxButton.OK, MessageBoxImage.Error);
+        if (_c?.Flight is null) MessageBox.Show(Loc.T("crash.text", x?.Message, log), "Focus Rocket", MessageBoxButton.OK, MessageBoxImage.Error);
         _tray?.Dispose();
         Process.GetCurrentProcess().Kill(); // at once: an orderly exit could hang on the same error
     }
@@ -71,7 +71,7 @@ public partial class App(Options options) : Application
         _mini = new(_c);
         _mini.PauseAsked += AskPause; _mini.StopAsked += AskStop; _mini.BackAsked += _c.BackToStudy;
         _mini.Show();
-        _tray = new() { Icon = global::System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!), Visible = true, Text = "Focus Rocket: полёт" };
+        _tray = new() { Icon = global::System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!), Visible = true, Text = Loc.T("tray.flying") };
         _tray.MouseClick += (_, _) => _mini?.Bring();
         Refresh();
         if (_c.Flight?.Data.State == FlightState.Warning) ShowWarning();
@@ -81,14 +81,15 @@ public partial class App(Options options) : Application
     {
         _mini?.Refresh();
         if (_warning is { IsVisible: true }) _warning.Refresh();
-        if (_tray is not null && _c.Flight is { } f) _tray.Text = "Focus Rocket: осталось " + Texts.Clock(f.TimeLeft);
+        if (_tray is not null && _c.Flight is { } f) _tray.Text = f.Data.State == FlightState.Resting ? Loc.T("tray.rest", Texts.Clock(f.Data.PauseLeft)) : Loc.T("tray.left", Texts.Clock(f.TimeLeft));
     }
 
     void OnFlight(FlightEvent e)
     {
-        if (e == FlightEvent.TrialWouldBreak) _mini?.Say("Здесь полёт бы сорвался. Он пробный, поэтому летим дальше.", 10);
-        if (e == FlightEvent.PauseEndsSoon) _mini?.Say("Пауза скоро кончится, убери лишнее.", 30);
-        if (e == FlightEvent.PauseEnded) _mini?.Hush();
+        if (e == FlightEvent.TrialWouldBreak) _mini?.Say(Loc.T("say.trial"), 10);
+        if (e == FlightEvent.PauseEndsSoon) _mini?.Say(Loc.T(_c.Flight?.Data.State == FlightState.Resting ? "say.restEnds" : "say.pauseEnds"), 30);
+        if (e is FlightEvent.PauseEnded or FlightEvent.RestEnded) _mini?.Hush();
+        if (e is FlightEvent.RestStarted or FlightEvent.RestEnded) _mini?.Bring();
         if (_c.Flight?.Data.State == FlightState.Warning) ShowWarning(); else _warning?.Hide();
         Refresh();
     }
@@ -102,16 +103,16 @@ public partial class App(Options options) : Application
     void AskPause()
     {
         if (_c.Pause()) return;
-        Ask("Паузы закончились", "Ещё одна пауза сорвёт полёт. ", BreakReason.ExtraPause);
+        Ask("ask.noPauses", BreakReason.ExtraPause);
     }
 
-    void AskStop() => Ask("Остановить полёт?", "Досрочная остановка срывает полёт. ", BreakReason.Stopped);
+    void AskStop() => Ask("ask.stop", BreakReason.Stopped);
 
-    void Ask(string title, string text, BreakReason reason)
+    void Ask(string key, BreakReason reason)
     {
         if (_c.Flight is not { } f || _ask is not null) return;
         double now = f.Data.Studied.TotalMinutes;
-        _ask = new(title, text + $"Из {Texts.Points(now)} очков останется {Texts.Points(now * Flight.BrokenShare)}.");
+        _ask = new(Loc.T(key), Loc.T(key + "Text", Texts.Points(now), Texts.Points(now * Flight.BrokenShare)));
         _ask.Closed += (_, _) => { bool leave = _ask!.LeaveChosen; _ask = null; if (leave) _c.Break(reason); };
         _ask.Show();
         _ask.Activate();

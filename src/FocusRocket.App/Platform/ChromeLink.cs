@@ -28,7 +28,6 @@ public sealed record ChromeScreen(bool Connected, IReadOnlyList<ChromeWindow> Wi
 public sealed class ChromeLink(Action<Action> post) : IDisposable
 {
     public const string ExtensionId = "jlgndekpkglekgonelmhbmnpcondmijo";
-    public static readonly int[] Ports = [47811, 47812, 47813];
     static readonly TimeSpan Silence = TimeSpan.FromSeconds(10), ChannelWait = TimeSpan.FromSeconds(10);
 
     sealed class Peer(int number, WebSocket socket)
@@ -57,6 +56,8 @@ public sealed class ChromeLink(Action<Action> post) : IDisposable
     /// <summary>The files of the extension have just been replaced, even if the version is the same.</summary>
     public bool NewFiles { get; init; }
     public Action<string>? Trace { get; init; }
+    /// <summary>The extension knows three ports in case some are taken by another program.</summary>
+    public int FirstPort { get; init; } = 47811;
 
     public int Port { get; private set; }
     /// <summary>The last allowed tab of a window is closed: the window has to be minimised instead.</summary>
@@ -65,7 +66,7 @@ public sealed class ChromeLink(Action<Action> post) : IDisposable
 
     public bool Start()
     {
-        foreach (int port in Ports)
+        for (int port = FirstPort; port < FirstPort + 3; port++)
         {
             try { _listener = new TcpListener(IPAddress.Loopback, port); _listener.Start(); Port = port; _ = Accept(); return true; }
             catch (SocketException) { _listener = null; }

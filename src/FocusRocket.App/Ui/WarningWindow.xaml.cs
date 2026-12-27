@@ -9,7 +9,16 @@ namespace FocusRocket.App.Ui;
 /// <summary>The countdown over the screen with the forbidden window. It shows all of them at once and never takes the keyboard.</summary>
 public partial class WarningWindow : Window
 {
-    sealed record Row(string Key, string Name, string Why, string PermitText, Visibility PermitVisible, Visibility ServiceVisible);
+    sealed class Row(string key, string name, string why, string permitText, bool canPermit, bool canBeService)
+    {
+        public string Key { get; } = key;
+        public string Name { get; } = name;
+        public string Why { get; } = why;
+        public string PermitText { get; } = permitText;
+        public Visibility PermitVisible { get; } = canPermit ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility ServiceVisible { get; } = canBeService ? Visibility.Visible : Visibility.Collapsed;
+        public override string ToString() => Name;
+    }
 
     readonly Controller _c;
     IntPtr _handle;
@@ -31,11 +40,11 @@ public partial class WarningWindow : Window
     {
         if (_c.Flight is not { } f) return;
         if (_c.Screen.Findings.FirstOrDefault(x => f.Violators.Any(v => v.Key == x.Violator.Key)) is { } first) _monitor = first.Windows[0].Window.Monitor;
-        Windows.ItemsSource = f.Violators.Select(v => new Row(v.Key, v.Name, v.Why, $"Это для учёбы · {f.Data.PermitsLeft}",
-            v.Permit is not null && f.Data.PermitsLeft > 0 ? Visibility.Visible : Visibility.Collapsed, f.Data.Trial && v.Permit is not null && v.Key.StartsWith("app:", StringComparison.Ordinal) ? Visibility.Visible : Visibility.Collapsed)).ToList();
-        TitleText.Text = f.Violators.Count > 1 ? "На экране лишние окна" : "На экране лишнее окно";
+        Windows.ItemsSource = f.Violators.Select(v => new Row(v.Key, v.Name, v.Why, Loc.T("warning.permit", f.Data.PermitsLeft),
+            v.Permit is not null && f.Data.PermitsLeft > 0, f.Data.Trial && v.Permit is not null && v.Key.StartsWith("app:", StringComparison.Ordinal))).ToList();
+        TitleText.Text = Loc.T(f.Violators.Count > 1 ? "warning.many" : "warning.one");
         PauseButton.Visibility = f.Data.PausesLeft > 0 ? Visibility.Visible : Visibility.Collapsed;
-        PauseButton.Content = $"Пауза · {f.Data.PausesLeft}";
+        PauseButton.Content = Loc.T("mini.pause", f.Data.PausesLeft);
         Refresh();
         if (!IsVisible) Show();
         Place();
@@ -54,9 +63,8 @@ public partial class WarningWindow : Window
         if (_c.Flight is not { } f) return;
         int left = Math.Max(0, (int)Math.Ceiling(f.Data.CountdownLeft.TotalSeconds - 1e-6));
         Count.Text = left.ToString();
-        string end = f.Data.Trial ? "иначе настоящий полёт сорвался бы." : "иначе полёт сорвётся и останется 30 % очков.";
-        Text.Text = $"Убери {(f.Violators.Count > 1 ? "их" : "его")} за {Texts.Count(left, "секунду", "секунды", "секунд")}, {end}";
-        Hint.Text = _c.Stuck ? "Окно не сворачивается: похоже, программа запущена с правами администратора. Сверни его вручную или возьми паузу." : HotkeyWorks ? "Клавиши Ctrl + Alt + Backspace тоже вернут к учёбе." : "";
+        Text.Text = Loc.T(f.Data.Trial ? "warning.orTrial" : "warning.orBreak", Loc.N(f.Violators.Count > 1 ? "warning.closeMany" : "warning.closeOne", left));
+        Hint.Text = _c.Stuck ? Loc.T("warning.stuck") : HotkeyWorks ? Loc.T("warning.keys") : "";
         Hint.Visibility = Hint.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 

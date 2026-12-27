@@ -33,8 +33,8 @@ public static class ScreenJudge
             else if (w.Owned || w.Title.Length == 0) continue; // menus, hints, file dialogs, permission questions
             else if (!chrome.Connected)
             {
-                if (hadLink) { technical = "Нет связи с расширением Chrome. Сверни Chrome или перезапусти его."; continue; }
-                Put(NoExtension("В этом окне Chrome нет расширения Focus Rocket"), w, null);
+                if (hadLink) { technical = Loc.T("hold.link"); continue; }
+                Put(NoExtension(Loc.T("why.noExtension")), w, null);
             }
             else if (Match(w, free) is { } tab)
             {
@@ -48,14 +48,14 @@ public static class ScreenJudge
                 }
             }
             else if (w.Topmost) Put(JudgePicture(chrome, policy), w, null);
-            else { unmatched = true; Put(NoExtension("Окно Chrome без расширения: инкогнито или другой профиль"), w, null); }
+            else { unmatched = true; Put(NoExtension(Loc.T("why.otherChrome")), w, null); }
         }
 
         void Put(Verdict v, SeenWindow w, ChromeWindow? tab)
         {
-            if (v.Kind == VerdictKind.Unknown) technical ??= v.Why + ". Таймер ждёт, пока видео на экране.";
+            if (v.Kind == VerdictKind.Unknown) technical ??= Loc.T("hold.video", v.Why);
             if (v.Kind != VerdictKind.Forbidden) return;
-            if (!found.TryGetValue(v.Key, out var f)) found[v.Key] = f = new(new Violator(v.Key, v.Name, v.Why, v.Permit), v.Add, []);
+            if (!found.TryGetValue(v.Key, out var f)) found[v.Key] = f = new(new Violator(v.Key, v.Name, v.Why, v.Permit, v.OnStop), v.Add, []);
             f.Windows.Add((w, tab));
         }
         return new([.. found.Values], technical, allowed) { Unmatched = unmatched };
@@ -70,7 +70,7 @@ public static class ScreenJudge
     {
         if (chrome.Pip is { } pip) return policy.Judge(pip);
         var all = chrome.Sounding.Select(policy.Judge).ToList();
-        return all.Find(v => v.Kind == VerdictKind.Allowed) ?? all.FirstOrDefault() ?? new(VerdictKind.Unknown, "pip", "Видео в отдельном окошке", "Не удалось узнать, из какой вкладки видео");
+        return all.Find(v => v.Kind == VerdictKind.Allowed) ?? all.FirstOrDefault() ?? new(VerdictKind.Unknown, "pip", Loc.T("name.picture"), Loc.T("why.picture"));
     }
 
     /// <summary>By title first, then by size: Windows counts in pixels and Chrome in points, and the frame adds a few more.</summary>

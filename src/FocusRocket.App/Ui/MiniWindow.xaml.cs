@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -30,6 +31,15 @@ public partial class MiniWindow : Window
     {
         InitializeComponent();
         _c = c;
+        // Pomodoro: small gaps divide the line of progress into rounds
+        int rounds = c.Flight?.Data.Rounds ?? 1;
+        for (int i = 0; i < rounds; i++)
+        {
+            Marks.ColumnDefinitions.Add(new());
+            if (i == 0) continue;
+            var gap = new Border { Width = 3, HorizontalAlignment = HorizontalAlignment.Left, Background = (Brush)FindResource("Panel") };
+            Grid.SetColumn(gap, i); Marks.Children.Add(gap);
+        }
         SourceInitialized += (_, _) =>
         {
             _handle = new WindowInteropHelper(this).Handle;
@@ -63,18 +73,18 @@ public partial class MiniWindow : Window
     {
         if (_c.Flight is not { } f) return;
         var d = f.Data;
-        bool paused = d.State == FlightState.Paused, warning = d.State == FlightState.Warning;
-        Time.Text = Texts.Clock(paused ? d.PauseLeft : f.TimeLeft);
-        Reserve.Text = $"запас {Math.Max(0, (int)Math.Ceiling(d.ReserveLeft.TotalSeconds))} с";
+        bool rest = d.State == FlightState.Resting, paused = d.State == FlightState.Paused || rest, warning = d.State == FlightState.Warning;
+        Time.Text = Texts.Clock(paused ? d.PauseLeft : f.RoundLeft);
+        Reserve.Text = Loc.T("mini.reserve", Math.Max(0, (int)Math.Ceiling(d.ReserveLeft.TotalSeconds)));
         if (_said is { } s && s.Until < DateTime.UtcNow) _said = null;
-        Note.Text = _said?.Text ?? (f.Asleep ? "ноутбук спит, всё стоит" : paused ? "пауза, открывать можно всё" : f.Technical ?? (warning ? "таймер стоит" : d.Trial ? "осталось лететь, полёт пробный" : "осталось лететь"));
+        Note.Text = _said?.Text ?? (f.Asleep ? Loc.T("mini.asleep") : rest ? Loc.T("mini.rest", f.Round) : paused ? Loc.T("mini.paused") : f.Technical ?? (warning ? Loc.T("mini.warning") : d.Rounds > 1 ? Loc.T(d.Trial ? "mini.roundTrial" : "mini.round", f.Round, d.Rounds) : Loc.T(d.Trial ? "mini.flyingTrial" : "mini.flying")));
         Note.Foreground = (Brush)FindResource(_said is not null || f.Technical is not null ? "Gold" : "Soft");
         Picture.Mood = paused || f.Asleep ? StripMood.Pause : warning || f.Technical is not null ? StripMood.Trouble : StripMood.Fly;
         Done.Width = Math.Max(0, ((FrameworkElement)Done.Parent).ActualWidth * (d.Studied / d.Planned));
-        PauseButton.Content = paused ? "Лететь дальше" : $"Пауза · {d.PausesLeft}";
+        PauseButton.Content = paused ? Loc.T("mini.go") : Loc.T("mini.pause", d.PausesLeft);
     }
 
-    void OnPause(object s, RoutedEventArgs e) { if (_c.Flight?.Data.State == FlightState.Paused) _c.EndPause(); else PauseAsked?.Invoke(); }
+    void OnPause(object s, RoutedEventArgs e) { if (_c.Flight?.Data.State is FlightState.Paused or FlightState.Resting) _c.EndPause(); else PauseAsked?.Invoke(); }
     void OnStop(object s, RoutedEventArgs e) => StopAsked?.Invoke();
     void OnHide(object s, RoutedEventArgs e) => Hide();
 

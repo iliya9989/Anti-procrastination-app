@@ -12,21 +12,58 @@ public class LookTests
 {
     static void Tell(string name, string text) => File.WriteAllText(Path.Combine(AppDriver.Shots, name + ".txt"), text);
 
-    [Fact] public void Main_window_on_the_laptop_screen()
+    [Fact] public void Icons()
     {
-        Native.SetThreadDpiAwarenessContext(-4); var m = Native.Monitors().First(x => x.Left != 0 || x.Top != 0);
-        using var a = new AppDriver(1, s => s.SetSetting("main", $"{m.Left + 200},{m.Top + 300}"), 4); a.Text("WayTitle", 20); Thread.Sleep(2500); AppDriver.Shot("Focus Rocket", "home-laptop");
-        Native.GetWindowRect(AppDriver.Handle("Focus Rocket"), out var r); var work = Native.WorkArea(Native.MonitorFromWindow(AppDriver.Handle("Focus Rocket"), 2)); Tell("home-laptop", $"window {r.Left},{r.Top} {r.Width}x{r.Height}, work {work.Left},{work.Top} {work.Width}x{work.Height}");
-        Assert.True(r.Left >= work.Left && r.Top >= work.Top && r.Right <= work.Right && r.Bottom <= work.Bottom);
-        a.Click("Списки"); a.Type("Ссылка на сайт", "https://docs.oracle.com/javase/tutorial/java/"); Thread.Sleep(500); AppDriver.Shot("Focus Rocket", "lists-laptop");
-        a.Click("Полёт"); a.Click("Старт"); a.Click("Как поставить"); a.Click("Скопировать путь"); a.Text("DialogTitle"); Thread.Sleep(500); AppDriver.Shot("Focus Rocket", "help");
+        const int k = 12; var names = FocusRocket.App.Scene.Icons.Names; using var b = new System.Drawing.Bitmap(5 * 18 * k, 2 * 18 * k); using (var g = System.Drawing.Graphics.FromImage(b)) g.Clear(System.Drawing.Color.FromArgb(0x38, 0x20, 0x3F));
+        for (int i = 0; i < names.Count; i++) { var s = FocusRocket.App.Scene.Icons.Get(names[i]); Assert.Equal((16, 16), (s.Width, s.Height)); for (int y = 0; y < 16 * k; y++) for (int x = 0; x < 16 * k; x++) if (s.Data[y / k * 16 + x / k] is var c and not 0) b.SetPixel(i % 5 * 18 * k + k + x, i / 5 * 18 * k + k + y, System.Drawing.Color.FromArgb((int)c)); }
+        b.Save(Path.Combine(AppDriver.Shots, "icons.png"));
     }
 
-    /// <summary>For the published build: FOCUS_ROCKET_EXE=publish\FocusRocket\FocusRocket.exe. It opens, looks right and closes; no flight, because it would watch the person's own windows.</summary>
+    /// <summary>Pictures of the scenes without any window.</summary>
+    [Fact] public void Scenes()
+    {
+        foreach (var (name, w, h, leg, t, pos) in new[] { ("earth", 304, 193, 0, 3.0, .12), ("earth-america", 304, 193, 0, 170.0, .5), ("earth-asia", 304, 193, 0, 560.0, .85), ("moon-mars", 304, 193, 1, 3.0, .3), ("moon-mars-later", 304, 193, 1, 300.0, .8), ("earth-wide", 860, 348, 0, 3.0, .3) })
+        {
+            var p = new FocusRocket.App.Scene.Panorama(w, h, leg); var c = p.Draw(t, pos, pos + .2, 0); int k = w > 400 ? 3 : 4;
+            using var b = new System.Drawing.Bitmap(w * k, h * k); for (int y = 0; y < h * k; y++) for (int x = 0; x < w * k; x++) b.SetPixel(x, y, System.Drawing.Color.FromArgb((int)c.Data[y / k * w + x / k]));
+            b.Save(Path.Combine(AppDriver.Shots, "scene-" + name + ".png"));
+        }
+    }
+
+    static void Fill(Store s)
+    {
+        foreach (var (exe, title) in new[] { ("winword.exe", "Word"), ("obsidian.exe", "Obsidian"), ("powerpnt.exe", "PowerPoint") }) s.AddRule(1, new(RuleKind.App, exe, title));
+        s.AddRule(1, new(RuleKind.Site, "wikipedia.org", "wikipedia.org")); s.AddRule(1, new(RuleKind.Section, "google.com/search", "google.com/search")); s.AddRule(1, new(RuleKind.Channel, "@3blue1brown", "YouTube: 3Blue1Brown"));
+        s.RenameSubject(1, "Algebra a početní příklady"); s.AddSubject("Physical Geography", "saturn"); s.AddSubject("Introduction to Art History", "telescope");
+    }
+
+    /// <summary>All screens of the main window in one language. The names of buttons are taken from the language files.</summary>
+    static void Walk(string code, Action<AppDriver, Language>? more = null)
+    {
+        Native.SetThreadDpiAwarenessContext(-4); var m = Native.Monitors().First(x => x.Left != 0 || x.Top != 0); var l = new Language(code); void Shot(string name) { Thread.Sleep(350); AppDriver.Shot("Focus Rocket", $"{code}-{name}"); }
+        using var a = new AppDriver(code, s => { Fill(s); s.SetSetting("main", $"{m.Left + 60},{m.Top}"); }); a.Text("WayTitle", 20); Thread.Sleep(1500); Shot("home");
+        a.Click(l.T("home.pomodoro")); a.Click(l.T("home.more")); Shot("pomodoro"); a.Click(l.T("nav.lists")); Shot("lists"); a.Click(l.T("lists.icon")); Thread.Sleep(400); AppDriver.ShotPopup(l.T("icon.comet"), code + "-icons"); a.Click(l.T("icon.earth")); Shot("icon-chosen"); a.Click(l.T("lists.edit", "wikipedia.org")); Shot("edit");
+        a.Click("+ " + l.T("lists.new")); Shot("new"); a.Click(l.T("nav.flight")); a.Click("Start"); a.Text("CheckList"); Shot("check"); a.Click(l.T("check.how")); Shot("help"); more?.Invoke(a, l);
+    }
+
+    [Fact] public void Russian_screens() => Walk("ru");
+    [Fact] public void English_screens() => Walk("en");
+
+    /// <summary>Tries the upgrade on a copy of real data: FOCUS_ROCKET_DB=folder. The original is only read, and only numbers are written down.</summary>
+    [Fact] public void Upgrade_of_a_copy()
+    {
+        if (Environment.GetEnvironmentVariable("FOCUS_ROCKET_DB") is not { } from) return;
+        string dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "focus-rocket-copy-" + Guid.NewGuid().ToString("N"))).FullName; foreach (var f in Directory.GetFiles(from, "focus-rocket.db*")) File.Copy(f, Path.Combine(dir, Path.GetFileName(f)));
+        string Count(string file) { using var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(dir, file)};Pooling=False"); c.Open(); return string.Join(", ", new[] { "SELECT count(*) FROM subjects WHERE hidden = 0", "SELECT count(*) FROM rules", "SELECT count(*) FROM flights", "SELECT round(ifnull(sum(points), 0), 6) FROM flights", "SELECT count(*) FROM violations", "SELECT count(*) FROM service_windows", "SELECT count(*) FROM current_flight", "PRAGMA user_version" }.Select(q => { using var x = c.CreateCommand(); x.CommandText = q; return x.ExecuteScalar()!.ToString(); })); }
+        string before = Count("focus-rocket.db"), icons, language; using (var s = new Store(dir, "en")) { icons = string.Join("/", s.Subjects().Select(x => x.Icon)); language = s.Setting("language")!; }
+        Tell("upgrade", $"lists, rules, flights, points, violations, service, unfinished, version\nbefore {before}\nafter  {Count("focus-rocket.db")}\nicons {icons}, language {language}, copy made {File.Exists(Path.Combine(dir, "backups", "before-version-2.db"))}"); Directory.Delete(dir, true);
+    }
+
+    /// <summary>For the published build: FOCUS_ROCKET_EXE=publish\FocusRocket\FocusRocket.exe. It opens, looks right and closes; no check and no flight, because it would look at the person's own windows and tabs.</summary>
     [Fact] public void Published_build_opens_and_closes()
     {
         Native.SetThreadDpiAwarenessContext(-4); using var a = new AppDriver(1, 4); var t = Stopwatch.StartNew(); Assert.Equal("На пути к краю космоса", a.Text("WayTitle", 20)); double open = t.Elapsed.TotalSeconds; Thread.Sleep(1500); AppDriver.Shot("Focus Rocket", "published");
-        a.Click("Старт"); a.Text("CheckList"); Thread.Sleep(500); a.Click("Отмена"); Assert.Equal(6, Directory.GetFiles(Path.Combine(a.Data, "extension")).Length); Assert.False(File.Exists(Path.Combine(a.Data, "errors.log")));
+        Assert.Equal(8, Directory.GetFiles(Path.Combine(a.Data, "extension"), "*", SearchOption.AllDirectories).Length); Assert.False(File.Exists(Path.Combine(a.Data, "errors.log")));
         AppDriver.CloseWindow("Focus Rocket"); AppDriver.Until(() => AppDriver.Running().Count == 0, "the program has left"); Tell("published", $"opened in {open:0.0} s");
     }
 

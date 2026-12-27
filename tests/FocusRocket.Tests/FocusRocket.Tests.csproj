@@ -12,6 +12,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
     <Using Include="Xunit" />
     <EmbeddedResource Include="mockup-frames.json" />
+    <Content Include="release-0.1.0.db" CopyToOutputDirectory="PreserveNewest" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
     <ProjectReference Include="../../src/FocusRocket.App/FocusRocket.App.csproj" />
