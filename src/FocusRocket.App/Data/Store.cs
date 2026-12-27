@@ -15,7 +15,7 @@ public sealed record Restored(DateTime? Copy, string Damaged);
 /// <summary>One SQLite file with everything the program remembers. Points are never stored as a number: they are the sum of the flights.</summary>
 public sealed class Store : IDisposable
 {
-    const int SchemaVersion = 2, BackupsKept = 7, FirstTrials = 2, MoreTrials = 5;
+    const int SchemaVersion = 3, BackupsKept = 7, FirstTrials = 2, MoreTrials = 5;
     const string FileName = "focus-rocket.db";
     readonly SqliteConnection _db;
 
@@ -91,6 +91,12 @@ public sealed class Store : IDisposable
                 INSERT OR IGNORE INTO settings VALUES('language', 'ru');
                 """); // the first release spoke only Russian and wrote the outcomes in words
         }
+        if (version < 3)
+            Run("""
+                ALTER TABLE rules ADD COLUMN allow INTEGER NOT NULL DEFAULT 1;
+                ALTER TABLE rules ADD COLUMN owner TEXT NOT NULL DEFAULT '';
+                UPDATE rules SET allow = 0 WHERE subject_id IS NULL;
+                """); // before release 0.1.4 a list had only allowed things
         Run($"PRAGMA user_version = {SchemaVersion}");
         t.Commit();
     }
@@ -100,7 +106,7 @@ public sealed class Store : IDisposable
         using var t = _db.BeginTransaction();
         Run("""
             CREATE TABLE subjects(id INTEGER PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, icon TEXT NOT NULL);
-            CREATE TABLE rules(id INTEGER PRIMARY KEY, subject_id INTEGER REFERENCES subjects(id), kind TEXT NOT NULL, value TEXT NOT NULL, title TEXT NOT NULL);
+            CREATE TABLE rules(id INTEGER PRIMARY KEY, subject_id INTEGER REFERENCES subjects(id), kind TEXT NOT NULL, value TEXT NOT NULL, title TEXT NOT NULL, allow INTEGER NOT NULL DEFAULT 1, owner TEXT NOT NULL DEFAULT '');
             CREATE UNIQUE INDEX rules_once ON rules(ifnull(subject_id, 0), kind, value);
             CREATE TABLE flights(id TEXT PRIMARY KEY, subject_id INTEGER NOT NULL, subject TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT NOT NULL, planned_s REAL NOT NULL,
                 studied_s REAL NOT NULL, arrived INTEGER NOT NULL, reason TEXT, reason_text TEXT, points REAL NOT NULL, trial INTEGER NOT NULL, warnings INTEGER NOT NULL, rounds INTEGER NOT NULL DEFAULT 1);
@@ -133,7 +139,7 @@ public sealed class Store : IDisposable
     public long CopySubject(long from, string name)
     {
         long id = AddSubject(name, One<string>("SELECT icon FROM subjects WHERE id = $i", ("$i", from))!);
-        Run("INSERT INTO rules(subject_id, kind, value, title) SELECT $to, kind, value, title FROM rules WHERE subject_id = $from ORDER BY id", ("$to", id), ("$from", from));
+        Run("INSERT INTO rules(subject_id, kind, value, title, allow, owner) SELECT $to, kind, value, title, allow, owner FROM rules WHERE subject_id = $from ORDER BY id", ("$to", id), ("$from", from));
         return id;
     }
 
@@ -144,14 +150,39 @@ public sealed class Store : IDisposable
     /// <summary>The subject leaves the lists, its past flights stay in the statistics.</summary>
     public void HideSubject(long id) => Run("UPDATE subjects SET hidden = 1 WHERE id = $i", ("$i", id));
 
+    /// <summary>Puts a list on another place among the others, counted from 0.</summary>
+    public void MoveSubject(long id, int place)
+    {
+        var ids = Subjects().Select(s => s.Id).ToList();
+        if (!ids.Remove(id)) return;
+        ids.Insert(Math.Clamp(place, 0, ids.Count), id);
+        using var t = _db.BeginTransaction();
+        for (int i = 0; i < ids.Count; i++) Run("UPDATE subjects SET position = $p WHERE id = $i", ("$p", i + 1), ("$i", ids[i]));
+        t.Commit();
+    }
+
     /// <param name="subject">null is the stop list.</param>
     public List<StoredRule> Rules(long? subject) =>
-        Many("SELECT id, kind, value, title FROM rules WHERE subject_id IS $s ORDER BY id", r => new StoredRule(r.GetInt64(0), new(Enum.Parse<RuleKind>(r.GetString(1)), r.GetString(2), r.GetString(3))), ("$s", subject));
+        Many("SELECT id, kind, value, title, allow, owner FROM rules WHERE subject_id IS $s ORDER BY id", r => new StoredRule(r.GetInt64(0), new(Enum.Parse<RuleKind>(r.GetString(1)), r.GetString(2), r.GetString(3)) { Allow = r.GetInt64(4) != 0, Owner = r.GetString(5) }), ("$s", subject));
 
-    public void AddRule(long? subject, Rule r) => Run("INSERT OR IGNORE INTO rules(subject_id, kind, value, title) VALUES($s, $k, $v, $t)", ("$s", subject), ("$k", r.Kind.ToString()), ("$v", r.Value), ("$t", r.Title));
-    /// <summary>The rule stays in its place in the list. If there is already such a rule, the old one just goes away.</summary>
-    public void ReplaceRule(long id, Rule r) { if (Run("UPDATE OR IGNORE rules SET kind = $k, value = $v, title = $t WHERE id = $i", ("$k", r.Kind.ToString()), ("$v", r.Value), ("$t", r.Title), ("$i", id)) == 0) RemoveRule(id); }
+    /// <summary>Adds a rule, or gives the one that is already there the new colour. Everything on the stop list is forbidden.</summary>
+    public void AddRule(long? subject, Rule r) => Run("""
+        INSERT INTO rules(subject_id, kind, value, title, allow, owner) VALUES($s, $k, $v, $t, $a, $o)
+        ON CONFLICT(ifnull(subject_id, 0), kind, value) DO UPDATE SET allow = excluded.allow, owner = CASE excluded.owner WHEN '' THEN owner ELSE excluded.owner END
+        """, ("$s", subject), ("$k", r.Kind.ToString()), ("$v", r.Value), ("$t", r.Title), ("$a", subject is not null && r.Allow ? 1 : 0), ("$o", r.Owner));
+
+    /// <summary>The rule stays in its place in the list. If there is already such a rule, the old one goes away and the other one gets the colour.</summary>
+    public void ReplaceRule(long id, Rule r)
+    {
+        long? subject = Many("SELECT subject_id FROM rules WHERE id = $i", x => x.IsDBNull(0) ? (long?)null : x.GetInt64(0), ("$i", id)).FirstOrDefault();
+        if (Run("UPDATE OR IGNORE rules SET kind = $k, value = $v, title = $t, allow = $a, owner = $o WHERE id = $i", ("$k", r.Kind.ToString()), ("$v", r.Value), ("$t", r.Title), ("$a", subject is not null && r.Allow ? 1 : 0), ("$o", r.Owner), ("$i", id)) > 0) return;
+        RemoveRule(id);
+        AddRule(subject, r);
+    }
+
+    public void SetAllow(long id, bool allow) => Run("UPDATE rules SET allow = $a WHERE id = $i AND subject_id IS NOT NULL", ("$a", allow ? 1 : 0), ("$i", id));
     public void RemoveRule(long id) => Run("DELETE FROM rules WHERE id = $i", ("$i", id));
+    public void RemoveRules(IEnumerable<long> ids) { using var t = _db.BeginTransaction(); foreach (long id in ids) RemoveRule(id); t.Commit(); }
 
     /// <summary>Programs that are always skipped: they were marked during a trial flight.</summary>
     public List<Rule> ServiceWindows() => Many("SELECT app_key, title FROM service_windows ORDER BY title", r => new Rule(RuleKind.App, r.GetString(0), r.GetString(1)));

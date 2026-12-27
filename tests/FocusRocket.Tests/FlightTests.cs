@@ -103,8 +103,25 @@ public class FlightTests
     [Fact] public void Sleep_freezes_the_countdown_the_pause_and_the_timer()
     {
         var (f, _) = New(); Show(f, Telegram); Run(f, 2 + 5); f.SetAsleep(true); Run(f, 3600); f.SetAsleep(false); Assert.Equal(15, f.Data.CountdownLeft.TotalSeconds, 6);
-        f.TryPause(); f.SetAsleep(true); Run(f, 3600); Assert.Equal(300, f.Data.PauseLeft.TotalSeconds); 
+        Run(f, 5); Assert.Equal(15, f.Data.CountdownLeft.TotalSeconds, 6); Run(f, 1); Assert.Equal(14, f.Data.CountdownLeft.TotalSeconds, 6); // the screens light up, and then it goes on from the same place
+        f.TryPause(); f.SetAsleep(true); Run(f, 3600); Assert.Equal(300, f.Data.PauseLeft.TotalSeconds);
     }
+
+    /// <summary>Seen on the laptop: a countdown with four seconds left ran out while the monitor was still waking up.</summary>
+    [Fact] public void After_sleep_there_is_time_to_see_the_warning()
+    {
+        var (f, log) = New(); Show(f, Telegram); Run(f, 2 + 16); Assert.Equal(4, f.Data.CountdownLeft.TotalSeconds, 6); f.SetAsleep(true); Run(f, 600); f.SetAsleep(false); log.Clear(); Assert.True(f.Asleep); Assert.Equal(5, f.Waking.TotalSeconds);
+        Run(f, 4.75); Assert.True(f.Asleep); Run(f, .25); Assert.False(f.Asleep); Assert.Equal(10, f.Data.CountdownLeft.TotalSeconds, 6); Assert.Contains(FlightEvent.WarningAgain, log); Run(f, 9.75); Assert.Equal(FlightState.Warning, f.Data.State); Run(f, .25); Assert.Equal(FlightState.Broken, f.Data.State);
+    }
+
+    [Fact] public void After_sleep_the_reserve_still_counts() { var (f, _) = New(); f.Data.ReserveLeft = TimeSpan.FromSeconds(6); Show(f, Telegram); Run(f, 2 + 2); f.SetAsleep(true); Run(f, 60); f.SetAsleep(false); Run(f, 5); Assert.Equal(4, f.Data.CountdownLeft.TotalSeconds, 6); }
+
+    [Fact] public void A_window_closed_while_the_laptop_was_waking_up_is_forgiven() { var (f, log) = New(); Show(f, Telegram); Run(f, 2 + 5); f.SetAsleep(true); Run(f, 60); f.SetAsleep(false); Run(f, 5); Show(f); Assert.Equal(FlightState.Flying, f.Data.State); Assert.Equal(FlightEvent.WarningCleared, log[^1]); }
+
+    [Fact] public void Falling_asleep_again_at_once_starts_the_waiting_anew() { var (f, _) = New(); Run(f, 60); f.SetAsleep(true); f.SetAsleep(false); Run(f, 3); f.SetAsleep(true); Run(f, 100); Assert.True(f.Asleep); f.SetAsleep(false); Run(f, 4); Assert.True(f.Asleep); Run(f, 1); Assert.False(f.Asleep); Assert.Equal(60, f.Data.Studied.TotalSeconds, 6); Run(f, 1); Assert.Equal(61, f.Data.Studied.TotalSeconds, 6); }
+
+    /// <summary>In a trial flight the window that would have broken it stays unnoticed until it is gone, and the person has to know why.</summary>
+    [Fact] public void A_forgiven_window_is_remembered_while_it_is_open() { var (f, _) = New(50, trial: true); Assert.False(f.Forgiving); Show(f, Telegram); Run(f, 2 + 20); Show(f, Telegram); Assert.True(f.Forgiving); Run(f, 60); Show(f); Assert.False(f.Forgiving); }
 
     [Fact] public void Technical_stop_costs_nothing() { var (f, _) = New(); Run(f, 60); f.SetTechnical("нет связи"); Show(f, Telegram); Run(f, 600); Assert.Equal(60, f.Data.Studied.TotalSeconds, 6); Assert.Equal(FlightState.Flying, f.Data.State); f.SetTechnical(null); Show(f); Run(f, 1); Assert.Equal(61, f.Data.Studied.TotalSeconds, 6); }
 

@@ -81,9 +81,90 @@ public class RuleTests
     [Fact] public void A_service_window_is_skipped() { var p = Policy(); var a = new AppId("SmartEngineHostN64.exe"); Assert.Equal(VerdictKind.Forbidden, p.Judge(a).Kind); p.Skip(a.Key); Assert.Equal(VerdictKind.Allowed, p.Judge(a).Kind); }
 
     [Theory]
-    [InlineData("https://docs.oracle.com/javase/tutorial/java/", "Весь сайт docs.oracle.com|Раздел docs.oracle.com/javase|Только эту страницу")] [InlineData("wikipedia.org", "Весь сайт wikipedia.org")]
-    [InlineData("https://www.youtube.com/watch?v=abc", "Весь канал этого видео|Только это видео")] [InlineData("https://youtube.com/@Lectures", "Канал @lectures")] [InlineData("просто слова", "")] [InlineData("localhost:3000", "Весь сайт localhost")]
+    [InlineData("https://docs.oracle.com/javase/tutorial/java/", "Весь сайт docs.oracle.com|Раздел docs.oracle.com/javase|Раздел docs.oracle.com/javase/tutorial|Только эту страницу")] [InlineData("wikipedia.org", "Весь сайт wikipedia.org")]
+    [InlineData("https://www.youtube.com/watch?v=abc", "Весь YouTube|Весь канал этого видео|Только это видео")] [InlineData("https://youtube.com/@Lectures", "Весь YouTube|Канал @lectures")]
+    [InlineData("https://www.youtube.com/watch?v=abc&list=PL1&index=2", "Весь YouTube|Весь канал этого видео|Весь плейлист|Только это видео")] [InlineData("https://www.youtube.com/playlist?list=PL1", "Весь YouTube|Весь канал этого плейлиста|Весь плейлист")] [InlineData("https://youtu.be/abc?list=RDabc", "Весь YouTube|Весь канал этого видео|Только это видео")]
+    [InlineData("a.org/1/2/3/4/5", "Весь сайт a.org|Раздел a.org/1|Раздел a.org/1/2|Раздел a.org/1/2/3|Только эту страницу")] [InlineData("просто слова", "")] [InlineData("localhost:3000", "Весь сайт localhost")]
     public void A_pasted_link_offers_the_right_choices(string link, string want) => Assert.Equal(want, string.Join('|', RuleChoices.For(link).Select(c => c.Text)));
+}
+
+/// <summary>Allowed and forbidden inside one list: the narrowest rule decides.</summary>
+public class CompositeTests
+{
+    static Rule Yes(RuleKind k, string v, string owner = "") => new(k, v, v) { Owner = owner };
+    static Rule No(RuleKind k, string v, string owner = "") => new(k, v, v) { Owner = owner, Allow = false };
+    static Verdict Web(string url, params Rule[] list) => new AccessPolicy(list, []).Judge(new TabInfo(url, "Лекция - YouTube"));
+    static Verdict Video(string url, string channel, params Rule[] list) => new AccessPolicy(list, []).Judge(new TabInfo(url, "Лекция - YouTube", channel.Length > 0 ? ChannelState.Known : ChannelState.Pending, channel.Length > 0 ? "UC" + channel : "", channel.Length > 0 ? "@" + channel : ""));
+    const string V = "https://www.youtube.com/watch?v=";
+
+    [Fact] public void A_forbidden_site_with_an_allowed_page()
+    {
+        var list = new[] { No(RuleKind.Site, "example.com"), Yes(RuleKind.Page, "example.com/test?id=5") };
+        Assert.Equal(VerdictKind.Allowed, Web("https://example.com/test?id=5", list).Kind); var v = Web("https://example.com/", list); Assert.Equal((VerdictKind.Forbidden, true, "Заблокировано в этом списке, разрешить посреди полёта нельзя"), (v.Kind, v.OnStop, v.Why)); Assert.Null(v.Permit); Assert.Null(v.Add);
+    }
+
+    [Fact] public void An_allowed_site_with_a_forbidden_section_and_an_allowed_page_in_it()
+    {
+        var list = new[] { Yes(RuleKind.Site, "example.com"), No(RuleKind.Section, "example.com/games"), Yes(RuleKind.Section, "example.com/games/math"), No(RuleKind.Page, "example.com/games/math/fun") };
+        foreach (var (url, ok) in new[] { ("example.com", true), ("sub.example.com/x", true), ("example.com/games", false), ("example.com/games/chess", false), ("example.com/games/math", true), ("example.com/games/math/1", true), ("example.com/games/math/fun", false), ("example.com/gamesmanship", true) }) Assert.Equal((url, ok), (url, Web("https://" + url, list).Kind == VerdictKind.Allowed));
+        Assert.Null(Web("https://example.com/games", list).Permit); Assert.Equal(VerdictKind.Allowed, Web("https://example.com/games/math", [.. list.Reverse()]).Kind); // the order of the list does not matter
+    }
+
+    [Fact] public void A_forbidden_subdomain_of_an_allowed_site() { var list = new[] { Yes(RuleKind.Site, "google.com"), No(RuleKind.Site, "news.google.com") }; Assert.Equal(VerdictKind.Allowed, Web("https://scholar.google.com/x", list).Kind); Assert.Equal(VerdictKind.Forbidden, Web("https://news.google.com/x", list).Kind); }
+
+    [Fact] public void What_the_list_does_not_name_can_still_be_permitted()
+    {
+        var v = Web("https://example.com/games", Yes(RuleKind.Section, "example.com/math")); Assert.Equal(("Из этого сайта разрешено не всё", false), (v.Why, v.OnStop)); Assert.Equal("example.com", v.Permit!.Value);
+        var p = new AccessPolicy([No(RuleKind.Section, "example.com/games")], []); p.Permit(p.Judge(new TabInfo("https://example.com/news", "")).Permit!); Assert.Equal(VerdictKind.Allowed, p.Judge(new TabInfo("https://example.com/news", "")).Kind); Assert.Equal(VerdictKind.Forbidden, p.Judge(new TabInfo("https://example.com/games/1", "")).Kind); // the permission does not open what is blocked
+    }
+
+    [Fact] public void A_video_is_stronger_than_its_channel_both_ways()
+    {
+        var some = new[] { Yes(RuleKind.Channel, "@lectures"), No(RuleKind.Video, "bad") }; Assert.Equal(VerdictKind.Allowed, Video(V + "good", "lectures", some).Kind); Assert.Equal(VerdictKind.Forbidden, Video(V + "bad", "lectures", some).Kind); Assert.Null(Video(V + "bad", "", some).Permit); // no need to wait for the channel
+        var one = new[] { No(RuleKind.Channel, "@fun"), Yes(RuleKind.Video, "good") }; Assert.Equal(VerdictKind.Allowed, Video(V + "good", "fun", one).Kind); var v = Video(V + "other", "fun", one); Assert.Equal((VerdictKind.Forbidden, true), (v.Kind, v.OnStop));
+    }
+
+    [Fact] public void The_whole_YouTube_without_one_channel_and_without_Shorts()
+    {
+        var list = new[] { Yes(RuleKind.Site, "youtube.com"), No(RuleKind.Channel, "@fun"), No(RuleKind.Section, "youtube.com/shorts") }; Assert.Equal(VerdictKind.Allowed, Web("https://www.youtube.com/", list).Kind); Assert.Equal(VerdictKind.Forbidden, Web("https://www.youtube.com/shorts/x", list).Kind); Assert.Equal(VerdictKind.Forbidden, Web("https://www.youtube.com/@fun/videos", list).Kind);
+        Assert.Equal(VerdictKind.Waiting, Video(V + "x", "", list).Kind); Assert.Equal(VerdictKind.Allowed, Video(V + "x", "lectures", list).Kind); Assert.Equal(VerdictKind.Forbidden, Video(V + "x", "fun", list).Kind);
+    }
+
+    [Fact] public void A_playlist_is_allowed_with_its_page_and_its_videos()
+    {
+        var list = new[] { Yes(RuleKind.Playlist, "PL1", "@lectures") }; Assert.Equal(VerdictKind.Allowed, Web("https://www.youtube.com/playlist?list=PL1", list).Kind); Assert.Equal(VerdictKind.Allowed, Video(V + "a&list=PL1&index=3", "", list).Kind); Assert.Equal(VerdictKind.Allowed, Web("https://youtu.be/a?list=PL1", list).Kind);
+        Assert.Equal(VerdictKind.Forbidden, Video(V + "a", "lectures", list).Kind); Assert.Equal(VerdictKind.Forbidden, Video(V + "a&list=PL2", "lectures", list).Kind); Assert.Equal("Этого плейлиста нет в белом списке", Web("https://www.youtube.com/playlist?list=PL2", list).Why);
+        Assert.Equal(VerdictKind.Forbidden, Video(V + "a&list=PL1", "lectures", Yes(RuleKind.Channel, "@lectures"), No(RuleKind.Playlist, "PL1")).Kind); Assert.Equal(VerdictKind.Allowed, Video(V + "a&list=PL1", "lectures", No(RuleKind.Playlist, "PL1"), Yes(RuleKind.Video, "a")).Kind);
+    }
+
+    [Fact] public void A_program_can_be_blocked_in_one_list()
+    {
+        var p = new AccessPolicy([No(RuleKind.App, "Spotify.exe"), Yes(RuleKind.App, "telegram.exe")], [Yes(RuleKind.App, "telegram.exe")]); var v = p.Judge(new AppId("spotify.exe", "Spotify")); Assert.Equal((VerdictKind.Forbidden, true), (v.Kind, v.OnStop)); Assert.Null(v.Permit); Assert.Null(v.Add); Assert.Equal(VerdictKind.Allowed, p.Judge(new AppId("Telegram.exe")).Kind);
+        Assert.Equal(VerdictKind.Allowed, new AccessPolicy([No(RuleKind.App, "Code.exe"), Yes(RuleKind.App, "Code.exe|Visual Studio Code")], []).Judge(new AppId("Code.exe", "Visual Studio Code")).Kind);
+    }
+
+    [Fact] public void Waiting_for_the_channel_only_when_it_matters() { Assert.Equal(VerdictKind.Forbidden, Video(V + "x", "", No(RuleKind.Channel, "@fun")).Kind); Assert.Equal(VerdictKind.Waiting, Video(V + "x", "", Yes(RuleKind.Channel, "@a")).Kind); Assert.Equal(VerdictKind.Allowed, Video(V + "x", "", Yes(RuleKind.Site, "youtube.com"), Yes(RuleKind.Channel, "@a")).Kind); }
+    [Fact] public void A_video_added_from_the_check_remembers_its_channel() => Assert.Equal("@lectures", Video(V + "x", "Lectures").Add!.Owner);
+
+    // ---- the tree ----
+
+    static string Draw(IEnumerable<RuleNode> nodes, int depth = 0) => string.Concat(nodes.Select(n => new string(' ', depth * 2) + (n.Rule is null ? "?" : n.Allow ? "+" : "-") + n.Name + "\n" + Draw(n.Children, depth + 1)));
+
+    [Fact] public void A_tree_of_allowed_and_blocked() => Assert.Equal("-example.com\n  +/a\n  +/b\n  +/c\n    -/c/d\n", Draw(RuleTree.Build([No(RuleKind.Site, "example.com"), Yes(RuleKind.Section, "example.com/a"), Yes(RuleKind.Section, "example.com/b"), Yes(RuleKind.Section, "example.com/c"), No(RuleKind.Page, "example.com/c/d")])));
+    [Fact] public void A_site_without_a_rule_is_shown_above_its_pages() => Assert.Equal("?google.com\n  +/search\n+wikipedia.org\n?example.com\n  +/test?id=5\n", Draw(RuleTree.Build([Yes(RuleKind.Section, "google.com/search"), Yes(RuleKind.Site, "wikipedia.org"), Yes(RuleKind.Page, "example.com/test?id=5")])));
+    [Fact] public void Subdomains_hang_under_their_site_whatever_the_order() => Assert.Equal("+oracle.com\n  -docs.oracle.com\n    +/javase\n  +login.oracle.com/help\n", Draw(RuleTree.Build([Yes(RuleKind.Section, "docs.oracle.com/javase"), No(RuleKind.Site, "docs.oracle.com"), Yes(RuleKind.Section, "login.oracle.com/help"), Yes(RuleKind.Site, "oracle.com")]).ToList()));
+    [Fact] public void Videos_hang_under_their_channel() => Assert.Equal("?YouTube\n  +@lectures\n    -bad\n    +PL1\n  +alone\n", Draw(RuleTree.Build([Yes(RuleKind.Channel, "@lectures"), No(RuleKind.Video, "bad", "@lectures"), Yes(RuleKind.Playlist, "PL1", "@lectures"), Yes(RuleKind.Video, "alone", "@other")])));
+    [Fact] public void The_whole_YouTube_holds_everything_of_it() => Assert.Equal("+YouTube\n  -/shorts\n  -@fun\n", Draw(RuleTree.Build([Yes(RuleKind.Site, "youtube.com"), No(RuleKind.Section, "youtube.com/shorts"), No(RuleKind.Channel, "@fun")])));
+    [Fact] public void Every_rule_is_in_the_tree_exactly_once()
+    {
+        var random = new Random(11); string[] hosts = ["a.org", "b.a.org", "c.b.a.org", "d.com", "youtube.com"], parts = ["x", "y", "z"];
+        for (int i = 0; i < 300; i++)
+        {
+            string Path() => string.Concat(Enumerable.Range(0, random.Next(1, 4)).Select(_ => "/" + parts[random.Next(3)])); var list = new List<Rule>();
+            for (int n = 0; n < 12; n++) { string h = hosts[random.Next(5)]; var kind = (RuleKind)random.Next(1, 7); string v = kind switch { RuleKind.Site => h, RuleKind.Section or RuleKind.Page => h + Path(), RuleKind.Channel => "@c" + random.Next(3), _ => kind + "" + random.Next(4) }; if (!list.Exists(r => r.Kind == kind && r.Value == v)) list.Add(new(kind, v, v) { Allow = random.Next(2) == 0, Owner = kind is RuleKind.Video or RuleKind.Playlist ? "@c" + random.Next(4) : "" }); }
+            var all = RuleTree.Build(list).SelectMany(t => t.Inside.Prepend(t)).ToList(); Assert.Equal(list.Count, all.Count(x => x.Rule is not null)); Assert.Equal(list.ToHashSet(), all.Where(x => x.Rule is not null).Select(x => x.Rule!).ToHashSet());
+        }
+    }
 }
 
 public class RouteTests

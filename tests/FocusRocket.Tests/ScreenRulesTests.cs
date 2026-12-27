@@ -122,7 +122,7 @@ public class ScreenRulesTests
     {
         Native.SetThreadDpiAwarenessContext(-4); using var w = Chat(hidden: true); using var a = new AppDriver(1, Plan(50), w.Id); Fly(a); w.Show(); a.Text("WarningTitle"); AppDriver.Until(() => Countdown(a) <= 16, "it counts");
         AppDriver.Power(4); AppDriver.Until(() => a.Text("Note") == "ноутбук спит, всё стоит", "asleep"); int left = Countdown(a); string time = a.Text("Time"); Thread.Sleep(4000); Assert.Equal((left, time), (Countdown(a), a.Text("Time")));
-        AppDriver.Power(0x12); AppDriver.Until(() => a.Text("Note") == "таймер стоит", "awake again"); Assert.InRange(Countdown(a), left - 1, left); AppDriver.Until(() => Countdown(a) <= left - 2, "it counts from the same place"); w.Hide(); Gone(a);
+        AppDriver.Power(0x12); AppDriver.Until(() => a.Text("Note").StartsWith("ноутбук проснулся"), "it waits for the screens"); Assert.Equal(left, Countdown(a)); AppDriver.Until(() => a.Text("Note") == "таймер стоит", "it goes on"); Assert.InRange(Countdown(a), left - 1, left); AppDriver.Until(() => Countdown(a) <= left - 2, "it counts from the same place"); w.Hide(); Gone(a);
         string was = a.Text("Time"); AppDriver.Until(() => a.Text("Time") != was, "the flight goes on");
     }
 }

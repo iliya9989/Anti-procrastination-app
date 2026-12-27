@@ -36,7 +36,8 @@ public sealed class WebAddress
 
     static string Decode(string s) { try { return Uri.UnescapeDataString(s.Replace('+', ' ')); } catch (UriFormatException) { return s; } }
 
-    public string FirstSection => "/" + Path.Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+    /// <summary>/javase/tutorial/java is inside /javase and inside /javase/tutorial.</summary>
+    public IEnumerable<string> Sections { get { var parts = Path.Split('/', StringSplitOptions.RemoveEmptyEntries); return Enumerable.Range(1, Math.Max(0, parts.Length - 1)).Select(n => "/" + string.Join('/', parts.Take(n))); } }
     public int Depth => Path.Split('/', StringSplitOptions.RemoveEmptyEntries).Length;
 
     /// <summary>The page as one string: used for page rules and shown in lists.</summary>
@@ -54,11 +55,12 @@ public sealed class WebAddress
     }
 }
 
-public enum YouTubePlace { NotYouTube, Video, Channel, Shorts, Other }
+public enum YouTubePlace { NotYouTube, Video, Channel, Shorts, Other, Playlist }
 
 /// <summary>What kind of YouTube page an address leads to.</summary>
 /// <param name="Id">Video id, or the channel as @handle or UC… id.</param>
-public sealed record YouTubePage(YouTubePlace Place, string Id)
+/// <param name="List">The playlist that is open or that the video is played from.</param>
+public sealed record YouTubePage(YouTubePlace Place, string Id, string List = "")
 {
     static readonly YouTubePage None = new(YouTubePlace.NotYouTube, ""), Rest = new(YouTubePlace.Other, "");
 
@@ -66,14 +68,16 @@ public sealed record YouTubePage(YouTubePlace Place, string Id)
     {
         if (a is null) return None;
         string[] s = a.Path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (a.Host == "youtu.be") return s.Length > 0 ? new(YouTubePlace.Video, s[0]) : Rest;
+        string list = a.Query.GetValueOrDefault("list", "");
+        if (a.Host == "youtu.be") return s.Length > 0 ? new(YouTubePlace.Video, s[0], list) : Rest;
         if (a.Host is not ("youtube.com" or "m.youtube.com" or "music.youtube.com")) return None;
         if (s.Length == 0) return Rest;
-        if (s[0] == "watch") return a.Query.TryGetValue("v", out var v) && v.Length > 0 ? new(YouTubePlace.Video, v) : Rest;
+        if (s[0] == "watch") return a.Query.TryGetValue("v", out var v) && v.Length > 0 ? new(YouTubePlace.Video, v, list) : Rest;
+        if (s[0] == "playlist") return list.Length > 0 ? new(YouTubePlace.Playlist, "", list) : Rest;
         if (s[0].StartsWith('@')) return new(YouTubePlace.Channel, NormalChannel(s[0]));
         if (s.Length > 1) return s[0] switch
         {
-            "live" or "embed" => new(YouTubePlace.Video, s[1]),
+            "live" or "embed" => new(YouTubePlace.Video, s[1], list),
             "shorts" => new(YouTubePlace.Shorts, s[1]),
             "channel" => new(YouTubePlace.Channel, NormalChannel(s[1])),
             _ => Rest,

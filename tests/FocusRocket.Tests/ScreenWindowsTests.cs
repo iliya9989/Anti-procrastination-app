@@ -97,6 +97,12 @@ public class ScreenWindowsTests
         Keys.Press(Win, 'W'); a.Text("WarningTitle"); Thread.Sleep(300); AppDriver.Shot("Focus Rocket: предупреждение", "warning-widgets"); a.Click("BackButton"); Thread.Sleep(2500); bool gone = !a.Has("WarningTitle"); if (!gone) Keys.Press(Win, 'W'); Assert.True(gone, "the widgets are still here");
     }
 
+    [Fact] public void A_list_is_dragged_with_the_mouse()
+    {
+        NobodyIsHere(); using var a = new AppDriver(1, s => { s.RenameSubject(1, "Первый"); s.AddSubject("Второй", "comet"); s.AddSubject("Третий", "star"); }); a.Text("WayTitle", 20); a.Click("Списки"); Thread.Sleep(400); string Order() { using var s = new Store(a.Data); return string.Join(' ', s.Subjects().Select(x => x.Name)); } var mouse = Keys.Cursor;
+        (int X, int Y) At(string name) { var r = AppDriver.PlaceOf(name); return ((int)(r.X + r.Width / 2), (int)(r.Y + r.Height / 2)); } var from = At("Третий"); var to = At("Первый"); Keys.Drag(from.X, from.Y, to.X, to.Y - 6); AppDriver.Until(() => Order() == "Третий Первый Второй", "the third list is the first now: " + Order(), 3); Thread.Sleep(300); from = At("Третий"); to = At("Второй"); Keys.Drag(from.X, from.Y, to.X, to.Y + 40); AppDriver.Until(() => Order() == "Первый Второй Третий", "and the last again: " + Order(), 3); Keys.Cursor = mouse;
+    }
+
     /// <summary>A screen is unplugged: Windows minimises or loses the window. Here it is done by hand, with the same message to the program.</summary>
     [Fact] public void The_mini_window_comes_back_when_its_screen_is_gone()
     {

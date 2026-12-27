@@ -56,6 +56,8 @@ sealed class AppDriver : IDisposable
 
     public string Text(string id, double seconds = 8) => Wait(() => Find(ById(id)), id, seconds).Current.Name.Replace('\u00A0', ' ');
     public bool Has(string id) => Find(ById(id)) is not null;
+    /// <summary>Where it is on the screen, in pixels.</summary>
+    public static System.Windows.Rect PlaceOf(string name) => Wait(() => Find(ByName(name)), name).Current.BoundingRectangle;
     /// <summary>What is written there at this moment, or null.</summary>
     public string? Now(string id) { try { return Find(ById(id))?.Current.Name.Replace('\u00A0', ' '); } catch (ElementNotAvailableException) { return null; } }
     /// <summary>Everything a person can read in the windows of the program.</summary>

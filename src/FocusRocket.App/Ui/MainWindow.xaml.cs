@@ -26,7 +26,7 @@ public partial class MainWindow : Window
         public string Group { get; } = "extra" + Interlocked.Increment(ref _number);
         public string Key => Finding.Violator.Key;
         public string Name => Finding.Violator.Name;
-        public string Why => Finding.Violator.OnStop ? Loc.T("why.stopShort") : Finding.Violator.Why;
+        public string Why => Finding.Violator.Blocked ? Loc.T("why.blockedShort") : Finding.Violator.OnStop ? Loc.T("why.stopShort") : Finding.Violator.Why;
         public Visibility KeepVisible => Finding.Add is null ? Visibility.Collapsed : Visibility.Visible;
         public bool Keep { get => _keep; set { if (_keep == value) return; _keep = value; PropertyChanged?.Invoke(this, new(null)); Changed?.Invoke(); } }
         public bool Hide { get => !_keep; set => Keep = !value; }
@@ -250,7 +250,7 @@ public partial class MainWindow : Window
     {
         if (Chosen is not { } subject) return;
         var rules = _c.Store.Rules(subject.Id);
-        CheckList.Text = rules.Count == 0 ? Loc.T("check.emptyList", subject.Name) : Loc.T("check.list", subject.Name, Apps(rules.Count(r => r.Rule.Kind == RuleKind.App)), Sites(rules.Count(r => r.Rule.Kind != RuleKind.App)));
+        CheckList.Text = !rules.Exists(r => r.Rule.Allow) ? Loc.T("check.emptyList", subject.Name) : Loc.T("check.list", subject.Name, Apps(rules.Count(r => r.Rule.Allow && r.Rule.Kind == RuleKind.App)), Sites(rules.Count(r => r.Rule.Allow && r.Rule.Kind != RuleKind.App)));
         CheckIcon.Icon = subject.Icon;
         bool linked = _c.Chrome.Connected;
         CheckChrome.Text = Loc.T(linked ? "check.linked" : "check.unlinked");

@@ -38,7 +38,7 @@ public class PomodoroTests
 
     [Fact] public void A_long_step_does_not_jump_over_the_rest() { var (f, _) = New(2); Run(f, 20); f.Tick(TimeSpan.FromMinutes(12), Day); Assert.Equal((FlightState.Resting, 25.0, 5.0), (f.Data.State, f.Data.Studied.TotalMinutes, f.Data.PauseLeft.TotalMinutes)); }
     [Fact] public void Stopping_during_a_rest_keeps_thirty_percent() { var (f, _) = New(4); Run(f, 27); f.Break(BreakReason.Stopped); Assert.Equal(7.5, f.Points, 6); }
-    [Fact] public void Sleep_stops_a_rest_as_well() { var (f, _) = New(2); Run(f, 27); f.SetAsleep(true); Run(f, 60); f.SetAsleep(false); Assert.Equal(3, f.Data.PauseLeft.TotalMinutes, 6); }
+    [Fact] public void Sleep_stops_a_rest_as_well() { var (f, _) = New(2); Run(f, 27); f.SetAsleep(true); Run(f, 60); f.SetAsleep(false); Run(f, 5.0 / 60); Assert.Equal(3, f.Data.PauseLeft.TotalMinutes, 6); }
 
     [Fact] public void A_saved_rest_goes_on_from_the_same_place()
     {

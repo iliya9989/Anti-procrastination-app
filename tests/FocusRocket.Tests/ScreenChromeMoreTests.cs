@@ -52,6 +52,23 @@ public class ScreenChromeMoreTests
         File.WriteAllText(Path.Combine(AppDriver.Shots, "youtube.txt"), "recommendation " + found);
     }
 
+    /// <summary>One press adds the site from Chrome, without copying the address. Outside a flight the extension is asked only for that moment.</summary>
+    [Fact] public void The_open_site_is_added_with_one_press()
+    {
+        Native.SetThreadDpiAwarenessContext(-4); using var c = new ChromeDriver(); c.Open("study/lesson"); using var a = new AppDriver(1, s => { }, c.Id); a.Text("WayTitle", 20); a.Click("Start"); AppDriver.Until(() => a.Text("CheckChrome") == "Расширение Chrome на связи", "the link with Chrome", 12); a.Click("Отмена"); a.Click("Списки"); string Rules() { using var s = new App.Data.Store(a.Data); return string.Join(' ', s.Rules(1).Select(r => r.Rule.Kind + ":" + r.Rule.Value)); }
+        a.Click("Добавить открытый сайт"); AppDriver.Until(() => Rules() == "Site:study.localhost", "the site is on the list"); AppDriver.Until(() => a.Shows("Добавлено: study.localhost"), "it is told"); Thread.Sleep(300); AppDriver.Shot("Focus Rocket", "open-site"); a.Click("Добавить открытый сайт"); AppDriver.Until(() => a.Shows("Уже в списке: study.localhost"), "it is already there"); Assert.Equal("Site:study.localhost", Rules());
+        string blank = c.OpenAny("chrome://newtab"); a.Click("Добавить открытый сайт"); AppDriver.Until(() => a.Shows("В Chrome сейчас не открыт ни один сайт."), "there is nothing to add"); c.Close(blank); c.Open("https://www.youtube.com/watch?v=aircAruvnKk"); a.Click("Добавить открытый сайт"); AppDriver.Until(() => a.Shows("Это YouTube. Выбери, что именно добавить."), "the choice"); Assert.True(a.Shows("Разрешить Весь канал этого видео")); Assert.Equal("Site:study.localhost", Rules());
+        string talk = File.ReadAllText(Path.Combine(a.Data, "trace.log")); int from = talk.LastIndexOf("youtube.com/watch", StringComparison.Ordinal); c.Open("secret/page"); Thread.Sleep(1200); Assert.DoesNotContain("secret", File.ReadAllText(Path.Combine(a.Data, "trace.log"))[from..]); // silence again
+    }
+
+    [Fact] public void Forbidden_inside_allowed_and_a_playlist_in_a_flight()
+    {
+        const string list = "PLZHQObOWTQDNU6R1_67000Dx_ZCJB-3pi", video = "https://www.youtube.com/watch?v=aircAruvnKk"; Native.SetThreadDpiAwarenessContext(-4); using var c = new ChromeDriver(); string study = c.Open("study/lesson");
+        using var a = new AppDriver(1, s => Lists(s, Site("study.localhost"), new Rule(RuleKind.Section, "study.localhost/games", "games") { Allow = false }, new Rule(RuleKind.Page, "study.localhost/games/math", "math"), new Rule(RuleKind.Playlist, list, "YouTube: Neural networks")), c.Id); Fly(a); Calm(a, 2.6, "the site is allowed");
+        string games = c.Open("study/games/chess"); Warned(a, "Заблокировано в этом списке, разрешить посреди полёта нельзя"); Assert.False(a.Shows("Это для учёбы · 3")); Thread.Sleep(300); AppDriver.Shot("Focus Rocket: предупреждение", "warning-blocked"); a.Click("BackButton"); Gone(a); Assert.True(c.Shown(study)); c.Close(games);
+        c.Open("study/games/math"); Calm(a, 2.6, "one page of the forbidden section is allowed"); c.Open($"{video}&list={list}&index=1"); Calm(a, 4, "a video from the allowed playlist"); c.Open($"https://www.youtube.com/playlist?list={list}"); Calm(a, 2.6, "the page of the playlist"); c.Open(video); Warned(a, "Этого видео нет в белом списке"); Assert.True(a.Shows("Это для учёбы · 3")); a.Click("BackButton"); Gone(a);
+    }
+
     [Theory] [InlineData("https://www.youtube.com/live/aircAruvnKk", true)] [InlineData("https://www.youtube.com/live/jNQXAC9IVRw", false)] [InlineData("https://music.youtube.com/watch?v=jNQXAC9IVRw", false)]
     public void Other_addresses_of_a_video(string url, bool allowed)
     {

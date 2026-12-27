@@ -55,10 +55,18 @@ public static class ScreenJudge
         {
             if (v.Kind == VerdictKind.Unknown) technical ??= Loc.T("hold.video", v.Why);
             if (v.Kind != VerdictKind.Forbidden) return;
-            if (!found.TryGetValue(v.Key, out var f)) found[v.Key] = f = new(new Violator(v.Key, v.Name, v.Why, v.Permit, v.OnStop), v.Add, []);
+            if (!found.TryGetValue(v.Key, out var f)) found[v.Key] = f = new(new Violator(v.Key, v.Name, v.Why, v.Permit, v.OnStop) { Blocked = v.Blocked }, v.Add, []);
             f.Windows.Add((w, tab));
         }
         return new([.. found.Values], technical, allowed) { Unmatched = unmatched };
+    }
+
+    /// <summary>The page in the Chrome window the person used last: windows come from the top to the bottom.</summary>
+    public static TabInfo? Front(IEnumerable<SeenWindow> windows, ChromeScreen chrome)
+    {
+        var all = windows.Where(w => IsChrome(w.App) && !w.Owned && w.Title.Length > 0).ToList();
+        var tabs = MatchTabs(all, chrome.Windows);
+        return all.Where(w => !w.Minimised).Concat(all).Select(w => tabs.GetValueOrDefault(w.Handle)).FirstOrDefault(t => t is not null)?.Tab;
     }
 
     public static bool IsChrome(AppId a) => a.Exe.Equals("chrome.exe", StringComparison.OrdinalIgnoreCase);

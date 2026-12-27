@@ -2,12 +2,14 @@ namespace FocusRocket.Core;
 
 public enum FlightState { Flying, Warning, Paused, Arrived, Broken, Resting }
 public enum BreakReason { Countdown, ExtraPause, Stopped }
-public enum FlightEvent { WarningStarted, WarningChanged, WarningCleared, TrialWouldBreak, PauseStarted, PauseEndsSoon, PauseEnded, HoldChanged, Arrived, Broken, RestStarted, RestEnded }
+public enum FlightEvent { WarningStarted, WarningChanged, WarningCleared, TrialWouldBreak, PauseStarted, PauseEndsSoon, PauseEnded, HoldChanged, Arrived, Broken, RestStarted, RestEnded, WarningAgain }
 
 /// <summary>A forbidden window that is on the screen right now.</summary>
 /// <param name="OnStop">On the stop list: it cannot be permitted during a flight.</param>
 public sealed record Violator(string Key, string Name, string Why, Rule? Permit, bool OnStop = false)
 {
+    /// <summary>Forbidden by the list itself and not by the common stop list.</summary>
+    public bool Blocked { get; init; }
     /// <summary>What goes into the journal: a program or a site, never the title of a video.</summary>
     public string LogName => Key.StartsWith("yt:", StringComparison.Ordinal) ? "YouTube" : Name;
 }
@@ -54,18 +56,22 @@ public sealed class Flight
     public const int MaxPermits = 3;
     public const double BrokenShare = 0.3;
     public const int RoundMinutes = 25, RestMinutes = 5, MaxRounds = 8;
-    public static readonly TimeSpan Grace = TimeSpan.FromSeconds(2), SameCountdown = TimeSpan.FromSeconds(5), PauseLength = TimeSpan.FromMinutes(5), PauseNotice = TimeSpan.FromSeconds(30), RestLength = TimeSpan.FromMinutes(RestMinutes);
+    public static readonly TimeSpan Grace = TimeSpan.FromSeconds(2), SameCountdown = TimeSpan.FromSeconds(5), PauseLength = TimeSpan.FromMinutes(5), PauseNotice = TimeSpan.FromSeconds(30), WakeUp = TimeSpan.FromSeconds(5), SeenAfterSleep = TimeSpan.FromSeconds(10), RestLength = TimeSpan.FromMinutes(RestMinutes);
     static readonly int[] Countdowns = [20, 15, 10, 5];
     static readonly TimeSpan LongAgo = TimeSpan.FromDays(1);
 
     readonly HashSet<string> _muted = []; // windows that already «broke» a trial flight and are still open
     List<Violator> _bad = [];
-    TimeSpan _badFor, _gap = LongAgo;
+    TimeSpan _badFor, _gap = LongAgo, _waking;
     bool _noticed;
 
     public FlightData Data { get; }
     public IReadOnlyList<Violator> Violators => _bad;
     public bool Asleep { get; private set; }
+    /// <summary>The laptop is awake again, and so much is left until the flight goes on.</summary>
+    public TimeSpan Waking => _waking;
+    /// <summary>A trial flight: a window that would have broken it is still open, and nobody is warned about it any more.</summary>
+    public bool Forgiving => _muted.Count > 0;
     public string? Technical { get; private set; }
     public event Action<FlightEvent>? Happened;
 
@@ -104,7 +110,8 @@ public sealed class Flight
 
     public void Tick(TimeSpan dt, DateOnly today)
     {
-        if (dt <= TimeSpan.Zero || Finished || Asleep) return;
+        if (dt <= TimeSpan.Zero || Finished) return;
+        if (Asleep) { WakeSlowly(dt); return; }
         if (Data.State is FlightState.Paused or FlightState.Resting)
         {
             Data.PauseLeft -= dt;
@@ -232,8 +239,25 @@ public sealed class Flight
         Raise(FlightEvent.Broken);
     }
 
-    /// <summary>Sleep, closed lid or a locked screen: everything stands still.</summary>
-    public void SetAsleep(bool asleep) { if (Asleep != asleep) { Asleep = asleep; Raise(FlightEvent.HoldChanged); } }
+    /// <summary>Sleep, closed lid or a locked screen: everything stands still. Afterwards it goes on not at once, because a monitor needs a few seconds to light up.</summary>
+    public void SetAsleep(bool asleep)
+    {
+        if (asleep) { _waking = TimeSpan.Zero; if (Asleep) return; Asleep = true; }
+        else { if (!Asleep || _waking > TimeSpan.Zero) return; _waking = WakeUp; }
+        Raise(FlightEvent.HoldChanged);
+    }
+
+    void WakeSlowly(TimeSpan dt)
+    {
+        if (_waking <= TimeSpan.Zero || (_waking -= dt) > TimeSpan.Zero) return;
+        _waking = TimeSpan.Zero; Asleep = false;
+        Raise(FlightEvent.HoldChanged);
+        if (Data.State != FlightState.Warning) return;
+        // A countdown that was almost over would run out before the person has seen it
+        var enough = SeenAfterSleep < Data.ReserveLeft ? SeenAfterSleep : Data.ReserveLeft;
+        if (Data.CountdownLeft < enough) Data.CountdownLeft = enough;
+        Raise(FlightEvent.WarningAgain);
+    }
 
     /// <summary>Something broke that is not the person's fault: the timer waits, nothing is lost.</summary>
     public void SetTechnical(string? reason) { if (Technical != reason) { Technical = reason; Raise(FlightEvent.HoldChanged); } }

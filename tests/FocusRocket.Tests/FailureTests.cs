@@ -145,7 +145,7 @@ public class SleepTests
             {
                 const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic; using var c = new App.Controller(new(dir, false, 0, 1, new HashSet<uint> { 4 }, true, false, 47886, true), System.Windows.Threading.Dispatcher.CurrentDispatcher); var power = (PowerWatch)typeof(App.Controller).GetField("_power", hidden)!.GetValue(c)!;
                 Assert.Equal(0u, Asked()); typeof(App.Controller).GetMethod("Attach", hidden)!.Invoke(c, [Flight.Start(1, "Algebra", 50, false, DateTimeOffset.Now)]); typeof(App.Controller).GetMethod("KeepAwake", hidden)!.Invoke(c, []); Assert.Equal(3u, Asked()); // the same as at the start of a flight, only without the watchdog
-                Assert.True(c.Pause()); Assert.Equal(0u, Asked()); c.EndPause(); Assert.Equal(3u, Asked()); Say(power, 4); Assert.True(c.Flight!.Asleep); Assert.Equal(0u, Asked()); Say(power, 0x12); Assert.False(c.Flight!.Asleep); Assert.Equal(3u, Asked()); c.Break(BreakReason.Stopped); Assert.Null(c.Flight); Assert.Equal(0u, Asked());
+                Assert.True(c.Pause()); Assert.Equal(0u, Asked()); c.EndPause(); Assert.Equal(3u, Asked()); Say(power, 4); Assert.True(c.Flight!.Asleep); Assert.Equal(0u, Asked()); Say(power, 0x12); Assert.True(c.Flight!.Waking > TimeSpan.Zero); Assert.Equal(3u, Asked()); c.Break(BreakReason.Stopped); Assert.Null(c.Flight); Assert.Equal(0u, Asked());
             }
             catch (Exception e) { failed = e; }
         });

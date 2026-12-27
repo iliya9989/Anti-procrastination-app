@@ -2,11 +2,13 @@ using static FocusRocket.App.Scene.Pixels;
 
 namespace FocusRocket.App.Scene;
 
-/// <summary>Ten small pictures for the lists, 16 × 16 pixels.</summary>
+/// <summary>Ten small pictures for the lists and a few for buttons, 16 × 16 pixels.</summary>
 public static class Icons
 {
     public const int Size = 16;
     public static readonly IReadOnlyList<string> Names = ["rocket", "astronaut", "satellite", "ufo", "telescope", "comet", "star", "earth", "moon", "saturn"];
+    /// <summary>A trash can with the ring of Saturn.</summary>
+    public const string Bin = "bin";
 
     static readonly Dictionary<char, uint> Palette = new()
     {
@@ -16,6 +18,25 @@ public static class Icons
 
     static readonly Dictionary<string, string[]> Drawn = new()
     {
+        [Bin] =
+        [
+            "......wwll......",
+            ".....w....l.....",
+            "..wwwwwwwwwwll..",
+            "..llllllllllgg..",
+            "................",
+            "...wwwwwwwwll...",
+            "...wgwwgwwgll...",
+            "...wgwwgwwgll...",
+            "yyywgwwgwwgllyyy",
+            "yoowgwwgwwgllooy",
+            ".yyyyyyyyyyyyyy.",
+            "...oooooooooo...",
+            "...wgwwgwwgll...",
+            "...wgwwgwwgll...",
+            "...wwwwwwwwll...",
+            "....llllllgg....",
+        ],
         ["rocket"] =
         [
             ".......rr.......",
@@ -156,7 +177,7 @@ public static class Icons
     /// <summary>An unknown name shows the rocket: the file with the lists may come from a newer version.</summary>
     public static Sprite Get(string name)
     {
-        if (!Names.Contains(name)) name = Names[0];
+        if (!Names.Contains(name) && name != Bin) name = Names[0];
         lock (Ready) return Ready.TryGetValue(name, out var s) ? s : Ready[name] = Drawn.TryGetValue(name, out var rows) ? FromRows(rows, Palette) : Panorama.Small(name);
     }
 }

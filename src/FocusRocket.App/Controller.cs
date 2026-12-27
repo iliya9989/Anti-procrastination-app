@@ -72,6 +72,19 @@ public sealed class Controller : IDisposable
     /// <summary>What is on the screen that the subject's list does not allow.</summary>
     public ScreenState LookBeforeStart(long subject) => ScreenJudge.Judge(Scan(), Chrome.Screen(), false, PolicyFor(subject, []));
 
+    /// <summary>The page that is open in Chrome now, or null. Outside a flight the extension keeps silent, so it is asked only for this moment.</summary>
+    public async Task<TabInfo?> OpenPage()
+    {
+        Chrome.Watch(true);
+        try
+        {
+            TabInfo? page = null;
+            for (int i = 0; i < 24 && page is null; i++) { await Task.Delay(50); page = ScreenJudge.Front(Scan(), Chrome.Screen()); }
+            return page;
+        }
+        finally { if (Flight is null) Chrome.Watch(false); }
+    }
+
     /// <param name="rounds">Pomodoro with so many rounds, or 0 for an ordinary flight.</param>
     public void Start(Subject subject, int minutes, int rounds)
     {
@@ -198,6 +211,7 @@ public sealed class Controller : IDisposable
         switch (e)
         {
             case FlightEvent.WarningStarted: Stuck = false; _returned = false; OpenWarning(f); Sounds.Play(Signal.Warning); break;
+            case FlightEvent.WarningAgain: Sounds.Play(Signal.Warning); break; // after sleep
             case FlightEvent.WarningCleared: Stuck = false; CloseWarning("cleared"); break;
             case FlightEvent.TrialWouldBreak: CloseWarning("trial"); break;
             case FlightEvent.RestStarted: Sounds.Play(Signal.Rest); break;
@@ -250,7 +264,7 @@ public sealed class Controller : IDisposable
     /// <summary>During a flight the laptop does not fall asleep by itself: the person may be studying from paper. On a pause and behind the lock screen it may.</summary>
     void KeepAwake()
     {
-        _awake = Flight is { Finished: false, Asleep: false } f && f.Data.State != FlightState.Paused;
+        _awake = Flight is { Finished: false } f && (!f.Asleep || f.Waking > TimeSpan.Zero) && f.Data.State != FlightState.Paused;
         Native.SetThreadExecutionState(_awake ? 0x80000003 : 0x80000000);
     }
 

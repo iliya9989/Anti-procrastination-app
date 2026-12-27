@@ -109,7 +109,28 @@ public sealed class StoreTests : IDisposable
             Assert.Contains(s.Rules(3), r => r.Rule.Title == "IntelliJ IDEA"); Assert.Equal(8, s.Rules(1).Count); Assert.Equal((10.0, 1L), (s.Points(), s.FlightCount())); Assert.Equal(("ru", "10"), (s.Setting("language"), s.Setting("minutes")));
             Assert.Equal(["permitted", "service", "pause", "broken", "cleared", "trial"], s.Outcomes()); s.Finish(Flown(50, FlightState.Arrived), 50); Assert.Equal(60, s.Points());
         }
-        Assert.True(File.Exists(Path.Combine(_dir, "backups", "before-version-2.db"))); using var again = New(); Assert.Equal(60, again.Points());
+        Assert.True(File.Exists(Path.Combine(_dir, "backups", "before-version-3.db"))); using var again = New(); Assert.Equal(60, again.Points());
+    }
+
+    [Fact] public void Data_of_release_0_1_3_get_colours_and_nothing_is_lost()
+    {
+        Directory.CreateDirectory(_dir); File.Copy(Path.Combine(AppContext.BaseDirectory, "release-0.1.3.db"), Path.Combine(_dir, "focus-rocket.db")); using var s = New();
+        Assert.Equal(["Word", "wikipedia.org", "docs.oracle.com/javase", "example.com/test?id=5", "YouTube: 3Blue1Brown", "YouTube: Me at the zoo"], s.Rules(1).Select(r => r.Rule.Title)); Assert.All(s.Rules(1).Concat(s.Rules(2)), r => Assert.True(r.Rule.Allow)); Assert.All(s.Rules(null), r => Assert.False(r.Rule.Allow)); Assert.Contains(s.Rules(null), r => r.Rule.Title == "chess.com");
+        Assert.Equal((50.0, 1L, 2), (s.Points(), s.FlightCount(), s.TrialFlights)); Assert.Equal("overlay.exe", Assert.Single(s.ServiceWindows()).Value); var f = s.LoadCurrent()!; Assert.Equal((12.0, true), (f.Studied.TotalMinutes, Assert.Single(f.Permits).Allow)); Assert.True(File.Exists(Path.Combine(_dir, "backups", "before-version-3.db")));
+    }
+
+    [Fact] public void A_rule_has_one_colour_and_changes_it()
+    {
+        static Rule Yes(string v) => new(RuleKind.Site, v, v); static Rule No(string v) => Yes(v) with { Allow = false }; using var s = New(); s.AddRule(1, Yes("a.org")); s.AddRule(1, No("b.org")); Assert.Equal([true, false], s.Rules(1).Select(r => r.Rule.Allow)); s.AddRule(1, No("a.org")); Assert.Equal([false, false], s.Rules(1).Select(r => r.Rule.Allow)); // not a second rule but the same with another colour
+        s.SetAllow(s.Rules(1)[1].Id, true); Assert.True(s.Rules(1)[1].Rule.Allow); s.ReplaceRule(s.Rules(1)[0].Id, Yes("b.org") with { Allow = false }); Assert.Equal(("b.org", false), (Assert.Single(s.Rules(1)).Rule.Value, s.Rules(1)[0].Rule.Allow)); long copy = s.CopySubject(1, "Копия"); Assert.False(Assert.Single(s.Rules(copy)).Rule.Allow);
+        s.AddRule(null, Yes("c.org")); var stop = s.Rules(null).Single(r => r.Rule.Value == "c.org"); s.SetAllow(stop.Id, true); Assert.False(s.Rules(null).Single(r => r.Rule.Value == "c.org").Rule.Allow); // nothing on the stop list can become allowed
+        s.AddRule(1, new(RuleKind.Video, "v", "YouTube: v") { Owner = "@x" }); s.AddRule(1, new(RuleKind.Video, "v", "YouTube: v") { Allow = false }); Assert.Equal(("@x", false), (s.Rules(1)[^1].Rule.Owner, s.Rules(1)[^1].Rule.Allow));
+    }
+
+    [Fact] public void Lists_change_places()
+    {
+        using var s = New(); foreach (var n in new[] { "B", "C", "D" }) s.AddSubject(n, "star"); string Order() => string.Concat(s.Subjects().Select(x => x.Name[..1])); s.RenameSubject(1, "A"); Assert.Equal("ABCD", Order());
+        s.MoveSubject(4, 0); Assert.Equal("DABC", Order()); s.MoveSubject(4, 2); Assert.Equal("ABDC", Order()); s.MoveSubject(1, 99); Assert.Equal("BDCA", Order()); s.MoveSubject(1, -5); Assert.Equal("ABDC", Order()); s.MoveSubject(77, 0); s.HideSubject(2); s.AddSubject("E", "star"); Assert.Equal("ADCE", Order()); using var again = New(); Assert.Equal("ADCE", string.Concat(again.Subjects().Select(x => x.Name[..1])));
     }
 
     [Fact] public void An_edited_rule_stays_in_its_place()

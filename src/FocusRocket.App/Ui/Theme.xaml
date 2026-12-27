@@ -4,6 +4,8 @@
   <SolidColorBrush x:Key="Edge" Color="#6D4060" /><SolidColorBrush x:Key="FieldEdge" Color="#7D4A66" /><SolidColorBrush x:Key="Line" Color="#2E1A38" /><SolidColorBrush x:Key="Light" Color="#FFF3DF" />
   <SolidColorBrush x:Key="Soft" Color="#F0CFAE" /><SolidColorBrush x:Key="Gold" Color="#FFD27A" /><SolidColorBrush x:Key="Coral" Color="#FF8A66" /><SolidColorBrush x:Key="CoralHot" Color="#FF9F80" />
   <SolidColorBrush x:Key="CoralDark" Color="#A83F3F" /><SolidColorBrush x:Key="Danger" Color="#FF6B5C" /><SolidColorBrush x:Key="Ink" Color="#2A1230" /><SolidColorBrush x:Key="Teal" Color="#6FC7B4" /><SolidColorBrush x:Key="FieldHot" Color="#4A2C52" />
+  <!-- Allowed and forbidden in the lists -->
+  <SolidColorBrush x:Key="Allow" Color="#7FD494" /><SolidColorBrush x:Key="AllowBack" Color="#20302F" /><SolidColorBrush x:Key="Block" Color="#FF6B5C" /><SolidColorBrush x:Key="BlockBack" Color="#3C1828" /><SolidColorBrush x:Key="BlockHot" Color="#5A2034" />
   <FontFamily x:Key="TextFont">pack://application:,,,/FocusRocket;component/Fonts/#Nunito</FontFamily>
   <FontFamily x:Key="HeadFont">pack://application:,,,/FocusRocket;component/Fonts/#Pixelify Sans</FontFamily>
   <FontFamily x:Key="NumberFont">pack://application:,,,/FocusRocket;component/Fonts/#Handjet Square Single</FontFamily>
@@ -35,6 +37,23 @@
   </Style>
   <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource Second}"><Setter Property="BorderThickness" Value="0" /><Setter Property="MinHeight" Value="44" /><Setter Property="Padding" Value="14,4" /><Setter Property="Foreground" Value="{StaticResource Soft}" /></Style>
   <Style x:Key="Bare" TargetType="Button" BasedOn="{StaticResource Quiet}"><Setter Property="Background" Value="Transparent" /></Style>
+
+  <!-- Removes something: the same button in the colour of danger -->
+  <Style x:Key="Remove" TargetType="Button" BasedOn="{StaticResource Second}">
+    <Setter Property="Background" Value="{StaticResource BlockBack}" /><Setter Property="BorderBrush" Value="{StaticResource Block}" /><Setter Property="Foreground" Value="#FFC2B8" />
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="Button"><Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="12" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{StaticResource BlockHot}" /></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <!-- A small square with a tick or a cross: its colour is the background of the button -->
+  <Style x:Key="Mark" TargetType="Button" BasedOn="{StaticResource AnyButton}">
+    <Setter Property="Width" Value="32" /><Setter Property="Height" Value="32" /><Setter Property="Background" Value="{StaticResource Allow}" /><Setter Property="Foreground" Value="{StaticResource Ink}" /><Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="Button"><Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="9"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".8" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <!-- Small quiet buttons at the right end of a card -->
+  <Style x:Key="Mini" TargetType="Button" BasedOn="{StaticResource Bare}"><Setter Property="Width" Value="32" /><Setter Property="MinHeight" Value="32" /><Setter Property="Height" Value="32" /><Setter Property="Padding" Value="0" /><Setter Property="Foreground" Value="{StaticResource Soft}" /></Style>
 
   <Style x:Key="Segment" TargetType="RadioButton" BasedOn="{StaticResource AnyButton}">
     <Setter Property="MinHeight" Value="44" /><Setter Property="Padding" Value="16,2" /><Setter Property="Foreground" Value="{StaticResource Soft}" />

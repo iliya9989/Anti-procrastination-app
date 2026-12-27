@@ -96,8 +96,8 @@ public partial class MiniWindow : Window
         Time.Text = Texts.Clock(paused ? d.PauseLeft : f.RoundLeft);
         Reserve.Text = Loc.T("mini.reserve", Math.Max(0, (int)Math.Ceiling(d.ReserveLeft.TotalSeconds)));
         if (_said is { } s && s.Until < Environment.TickCount64) _said = null;
-        Note.Text = _said?.Text ?? (f.Asleep ? Loc.T("mini.asleep") : rest ? Loc.T("mini.rest", f.Round) : paused ? Loc.T("mini.paused") : f.Technical ?? (warning ? Loc.T("mini.warning") : d.Rounds > 1 ? Loc.T(d.Trial ? "mini.roundTrial" : "mini.round", f.Round, d.Rounds) : Loc.T(d.Trial ? "mini.flyingTrial" : "mini.flying")));
-        Note.Foreground = (Brush)FindResource(_said is not null || f.Technical is not null ? "Gold" : "Soft");
+        Note.Text = _said?.Text ?? (f.Waking > TimeSpan.Zero ? Loc.T("mini.waking", (int)Math.Ceiling(f.Waking.TotalSeconds)) : f.Asleep ? Loc.T("mini.asleep") : rest ? Loc.T("mini.rest", f.Round) : paused ? Loc.T("mini.paused") : f.Technical ?? (warning ? Loc.T("mini.warning") : f.Forgiving ? Loc.T("mini.forgiving") : d.Rounds > 1 ? Loc.T(d.Trial ? "mini.roundTrial" : "mini.round", f.Round, d.Rounds) : Loc.T(d.Trial ? "mini.flyingTrial" : "mini.flying")));
+        Note.Foreground = (Brush)FindResource(_said is not null || f.Technical is not null || f.Forgiving ? "Gold" : "Soft");
         Picture.Mood = paused || f.Asleep ? StripMood.Pause : warning || f.Technical is not null ? StripMood.Trouble : StripMood.Fly;
         Done.Width = Math.Max(0, ((FrameworkElement)Done.Parent).ActualWidth * (d.Studied / d.Planned));
         PauseButton.Content = paused ? Loc.T("mini.go") : Loc.T("mini.pause", d.PausesLeft);
