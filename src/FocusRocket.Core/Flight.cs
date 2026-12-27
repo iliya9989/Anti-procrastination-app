@@ -5,7 +5,11 @@ public enum BreakReason { Countdown, ExtraPause, Stopped }
 public enum FlightEvent { WarningStarted, WarningChanged, WarningCleared, TrialWouldBreak, PauseStarted, PauseEndsSoon, PauseEnded, HoldChanged, Arrived, Broken }
 
 /// <summary>A forbidden window that is on the screen right now.</summary>
-public sealed record Violator(string Key, string Name, string Why, Rule? Permit);
+public sealed record Violator(string Key, string Name, string Why, Rule? Permit)
+{
+    /// <summary>What goes into the journal: a program or a site, never the title of a video.</summary>
+    public string LogName => Key.StartsWith("yt:", StringComparison.Ordinal) ? "YouTube" : Name;
+}
 
 /// <summary>Everything a flight needs to go on after a crash or a reboot. Saved as is.</summary>
 public sealed class FlightData
@@ -142,7 +146,7 @@ public sealed class Flight
 
     void TimeIsUp()
     {
-        if (!Data.Trial) { Break(BreakReason.Countdown, string.Join(", ", _bad.Select(v => v.Name))); return; }
+        if (!Data.Trial) { Break(BreakReason.Countdown, string.Join(", ", _bad.Select(v => v.LogName).Distinct())); return; }
         _muted.UnionWith(_bad.Select(v => v.Key));
         _bad = []; _badFor = TimeSpan.Zero;
         Data.ReserveLeft = FullReserve(Data.Planned); Data.CountdownLeft = TimeSpan.Zero; Data.ClearedAgo = LongAgo;

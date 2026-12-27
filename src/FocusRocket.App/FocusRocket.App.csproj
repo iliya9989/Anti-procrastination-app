@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>FocusRocket</AssemblyName>
+    <RootNamespace>FocusRocket.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/rocket.ico</ApplicationIcon>
+    <AssemblyTitle>Focus Rocket</AssemblyTitle>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Resource Include="Fonts/*.ttf" />
+    <Resource Include="Assets/rocket.ico" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <ProjectReference Include="../FocusRocket.Core/FocusRocket.Core.csproj" />
+    <InternalsVisibleTo Include="FocusRocket.Tests" />
+  </ItemGroup>
+</Project>

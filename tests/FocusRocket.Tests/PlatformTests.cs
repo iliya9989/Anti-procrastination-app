@@ -1,0 +1,106 @@
+using System.Collections.Concurrent;
+using System.IO;
+using System.Net.WebSockets;
+using System.Text;
+using FocusRocket.App.Data;
+using FocusRocket.App.Platform;
+using FocusRocket.Core;
+
+namespace FocusRocket.Tests;
+
+public class JudgeTests
+{
+    static readonly AppId Chrome = new("chrome.exe", "Google Chrome"), Telegram = new("Telegram.exe", "Telegram Desktop");
+    static readonly AccessPolicy Policy = new([new(RuleKind.Site, "wikipedia.org", ""), new(RuleKind.App, "obsidian.exe", "")], [new(RuleKind.App, "telegram.exe", "")]);
+    static SeenWindow Win(AppId app, string title, int w = 1000, int h = 800, bool top = false, bool seen = true, int id = 1) => new(id, app, title, "", new RECT(100, 100, 100 + w, 100 + h), 0, 1, false, seen, top);
+    static ChromeWindow Tab(string url, string title, int w = 1000, int h = 800, long id = 1) => new(1, id, 100, 100, w, h, id * 10, new TabInfo(url, title));
+    static ChromeScreen On(params ChromeWindow[] w) => new(true, w, null, []);
+
+    [Fact] public void Windows_of_one_program_are_one_violation() { var s = ScreenJudge.Judge([Win(Telegram, "a"), Win(Telegram, "b", id: 2), Win(new("Obsidian.exe"), "c", id: 3)], On(), true, Policy); Assert.Single(s.Findings); Assert.Equal(2, s.Findings[0].Windows.Count); Assert.Null(s.Findings[0].Violator.Permit); }
+    [Fact] public void Covered_windows_do_not_count() => Assert.Empty(ScreenJudge.Judge([Win(Telegram, "a", seen: false)], On(), true, Policy).Findings);
+    [Fact] public void Each_Chrome_window_is_judged_by_its_own_tab()
+    {
+        var s = ScreenJudge.Judge([Win(Chrome, "Интеграл — Википедия - Google Chrome"), Win(Chrome, "Reddit - Google Chrome", id: 2)], On(Tab("https://ru.wikipedia.org/wiki/1", "Интеграл — Википедия"), Tab("https://reddit.com", "Reddit", id: 2)), true, Policy);
+        Assert.Equal("site:reddit.com", Assert.Single(s.Findings).Violator.Key); Assert.Equal(2, s.Findings[0].Windows[0].Window.Handle); Assert.Equal(10, Assert.Single(s.Allowed).TabId);
+    }
+    [Fact] public void Same_titles_are_told_apart_by_size()
+    {
+        var s = ScreenJudge.Judge([Win(Chrome, "Doc - Google Chrome", 700, 500), Win(Chrome, "Doc - Google Chrome", 1200, 900, id: 2)], On(Tab("https://wikipedia.org", "Doc", 1200, 900), Tab("https://reddit.com", "Doc", 700, 500, 2)), true, Policy);
+        Assert.Equal(1, Assert.Single(s.Findings).Windows[0].Window.Handle);
+    }
+    [Fact] public void Incognito_is_forbidden() => Assert.Contains("инкогнито", Assert.Single(ScreenJudge.Judge([Win(Chrome, "Secret - Google Chrome", 640, 480)], On(Tab("https://wikipedia.org", "Other")), true, Policy).Findings).Violator.Why);
+    [Fact] public void Lost_link_stops_the_timer_but_a_missing_extension_is_a_violation()
+    {
+        var lost = ScreenJudge.Judge([Win(Chrome, "x")], ChromeScreen.Off, true, Policy); Assert.NotNull(lost.Technical); Assert.Empty(lost.Findings);
+        var never = ScreenJudge.Judge([Win(Chrome, "x")], ChromeScreen.Off, false, Policy); Assert.Null(never.Technical); Assert.Single(never.Findings);
+        Assert.Null(ScreenJudge.Judge([Win(new("Obsidian.exe"), "x")], ChromeScreen.Off, true, Policy).Technical);
+    }
+    [Fact] public void Picture_in_picture_follows_its_tab()
+    {
+        var w = Win(Chrome, "Картинка в картинке", 400, 225, top: true); var tab = Tab("https://wikipedia.org", "W");
+        Assert.Empty(ScreenJudge.Judge([w], On(tab) with { Pip = new TabInfo("https://wikipedia.org/video", "") }, true, Policy).Findings);
+        Assert.Single(ScreenJudge.Judge([w], On(tab) with { Sounding = [new TabInfo("https://twitch.tv/x", "")] }, true, Policy).Findings);
+        Assert.NotNull(ScreenJudge.Judge([w], On(tab), true, Policy).Technical);
+    }
+    [Fact] public void Chrome_menus_are_ignored() => Assert.Empty(ScreenJudge.Judge([Win(Chrome, "", 400, 600)], On(), true, Policy).Findings);
+}
+
+public class LinkTests
+{
+    static async Task<(ChromeLink link, BlockingCollection<Action> queue)> Start() { var q = new BlockingCollection<Action>(); var l = new ChromeLink(q.Add); Assert.True(l.Start()); await Task.Yield(); return (l, q); }
+    static async Task<ClientWebSocket> Connect(ChromeLink l, string origin) { var c = new ClientWebSocket(); c.Options.SetRequestHeader("Origin", origin); await c.ConnectAsync(new Uri($"ws://127.0.0.1:{l.Port}/chrome"), new CancellationTokenSource(3000).Token); return c; }
+    static void Next(BlockingCollection<Action> q, int n = 1) { for (int i = 0; i < n; i++) { Assert.True(q.TryTake(out var a, 3000), "nothing came"); a!(); } }
+    static Task Say(ClientWebSocket c, string json) => c.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, default);
+
+    [Fact] public async Task Only_our_extension_gets_in()
+    {
+        var (l, _) = await Start(); using (l) { await Assert.ThrowsAsync<WebSocketException>(() => Connect(l, "https://evil.example")); await Assert.ThrowsAsync<WebSocketException>(() => Connect(l, "chrome-extension://" + new string('a', 32))); using var good = await Connect(l, "chrome-extension://" + ChromeLink.ExtensionId); Assert.Equal(WebSocketState.Open, good.State); }
+    }
+
+    [Fact] public async Task Tabs_channels_and_commands_travel_both_ways()
+    {
+        var (l, q) = await Start(); using var _ = l; l.Watch(true); using var c = await Connect(l, "chrome-extension://" + ChromeLink.ExtensionId); Next(q);
+        var buf = new byte[4096]; var r = await c.ReceiveAsync(buf, default); Assert.Equal("""{"type":"watch","on":true}""", Encoding.UTF8.GetString(buf, 0, r.Count));
+        await Say(c, """{"type":"windows","windows":[{"id":5,"x":1,"y":2,"w":800,"h":600,"state":"normal","tab":7,"url":"https://www.youtube.com/watch?v=abc","title":"Лекция - YouTube"}],"sound":[],"pip":null}"""); Next(q);
+        var w = Assert.Single(l.Screen().Windows); Assert.Equal(7, w.TabId); Assert.Equal(ChannelState.Pending, w.Tab.Channel);
+        await Say(c, """{"type":"channel","video":"abc","ok":true,"id":"UC1","handle":"@lectures"}"""); Next(q); Assert.Equal(ChannelState.Known, l.Screen().Windows[0].Tab.Channel); Assert.Equal("@lectures", l.Screen().Windows[0].Tab.ChannelHandle);
+        l.ShowTab(w, 7); r = await c.ReceiveAsync(buf, default); Assert.Equal("""{"type":"show","window":5,"tab":7}""", Encoding.UTF8.GetString(buf, 0, r.Count));
+        l.Watch(false); Assert.Empty(l.Screen().Windows); c.Abort(); Next(q); Assert.False(l.Connected);
+    }
+}
+
+public sealed class StoreTests : IDisposable
+{
+    readonly string _dir = Path.Combine(Path.GetTempPath(), "focus-rocket-test-" + Guid.NewGuid().ToString("N"));
+    Store New() => new(_dir);
+    public void Dispose() { if (Directory.Exists(_dir)) Directory.Delete(_dir, true); }
+
+    static FlightData Flown(double minutes, FlightState state) { var f = Flight.Start(1, "Algebra", 50, false, DateTimeOffset.Now); f.Tick(TimeSpan.FromMinutes(minutes), new DateOnly(2026, 12, 30)); f.Data.State = state; return f.Data; }
+
+    [Fact] public void Starts_with_the_first_lists()
+    {
+        using var s = New(); var subjects = s.Subjects(); Assert.Equal(["Algebra a početní příklady", "Physical Geography", "Introduction to Art History"], subjects.Select(x => x.Name));
+        Assert.Contains(s.Rules(subjects[2].Id), r => r.Rule.Title == "IntelliJ IDEA"); Assert.Contains(s.Rules(null), r => r.Rule.Title == "Telegram"); Assert.Equal(0, s.Points());
+    }
+
+    [Fact] public void A_finished_flight_is_counted_exactly_once()
+    {
+        using var s = New(); var d = Flown(50, FlightState.Arrived); s.SaveCurrent(d); Assert.True(Store.HasUnfinishedFlight(_dir)); s.Finish(d, 50); s.Finish(d, 50); Assert.Equal(50, s.Points()); Assert.Equal(1, s.FlightCount()); Assert.False(Store.HasUnfinishedFlight(_dir)); Assert.Null(s.LoadCurrent());
+    }
+
+    [Fact] public void An_unfinished_flight_survives_closing()
+    {
+        var d = Flown(12, FlightState.Flying); using (var s = New()) s.SaveCurrent(d); using var again = New(); var back = again.LoadCurrent()!; Assert.Equal(d.Id, back.Id); Assert.Equal(12, back.Studied.TotalMinutes, 6); Assert.Equal(720, back.SecondsByDay["2026-12-30"], 6);
+    }
+
+    [Fact] public void A_removed_subject_keeps_its_flights() { using var s = New(); s.Finish(Flown(50, FlightState.Arrived), 50); s.HideSubject(1); Assert.Equal(2, s.Subjects().Count); Assert.Equal(50, s.Points()); }
+    [Fact] public void A_copy_has_the_same_rules_and_no_doubles() { using var s = New(); long id = s.CopySubject(1, "Копия"); Assert.Equal(s.Rules(1).Select(r => r.Rule), s.Rules(id).Select(r => r.Rule)); int n = s.Rules(id).Count; s.AddRule(id, s.Rules(id)[0].Rule); Assert.Equal(n, s.Rules(id).Count); }
+    [Fact] public void A_daily_copy_is_made() { using (New()) { } Assert.Single(Directory.GetFiles(Path.Combine(_dir, "backups"))); }
+    [Fact] public void Settings_are_remembered() { using (var s = New()) { s.SetSetting("volume", "0.4"); s.SetSetting("volume", "0.5"); } using var t = New(); Assert.Equal("0.5", t.Setting("volume")); Assert.Null(t.Setting("none")); }
+}
+
+public class SoundTests
+{
+    [Theory] [InlineData(Signal.Arrived)] [InlineData(Signal.Warning)] [InlineData(Signal.Broken)]
+    public void Signals_are_real_sound(Signal s) { var w = Sounds.Render(s, .5); Assert.Equal("RIFF", Encoding.ASCII.GetString(w, 0, 4)); Assert.InRange(w.Length, 44100, 44100 * 4); Assert.True(Enumerable.Range(0, (w.Length - 44) / 2).Max(i => Math.Abs((int)BitConverter.ToInt16(w, 44 + i * 2))) > 2000); }
+}
