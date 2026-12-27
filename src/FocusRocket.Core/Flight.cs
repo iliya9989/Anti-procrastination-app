@@ -1,0 +1,206 @@
+namespace FocusRocket.Core;
+
+public enum FlightState { Flying, Warning, Paused, Arrived, Broken }
+public enum BreakReason { Countdown, ExtraPause, Stopped }
+public enum FlightEvent { WarningStarted, WarningChanged, WarningCleared, TrialWouldBreak, PauseStarted, PauseEndsSoon, PauseEnded, HoldChanged, Arrived, Broken }
+
+/// <summary>A forbidden window that is on the screen right now.</summary>
+public sealed record Violator(string Key, string Name, string Why, Rule? Permit);
+
+/// <summary>Everything a flight needs to go on after a crash or a reboot. Saved as is.</summary>
+public sealed class FlightData
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public long SubjectId { get; set; }
+    public string SubjectName { get; set; } = "";
+    public DateTimeOffset StartedAt { get; set; }
+    public TimeSpan Planned { get; set; }
+    public TimeSpan Studied { get; set; }
+    public bool Trial { get; set; }
+    public FlightState State { get; set; }
+    public BreakReason? Reason { get; set; }
+    public string ReasonText { get; set; } = "";
+    public int PausesLeft { get; set; }
+    public TimeSpan PauseLeft { get; set; }
+    public int PermitsLeft { get; set; } = Flight.MaxPermits;
+    public List<Rule> Permits { get; set; } = [];
+    public int Step { get; set; }
+    public int Warnings { get; set; }
+    public TimeSpan CountdownLeft { get; set; }
+    public TimeSpan ReserveLeft { get; set; }
+    public TimeSpan SpentNow { get; set; }
+    public TimeSpan ClearedAgo { get; set; } = TimeSpan.FromDays(1);
+    /// <summary>Seconds of study per calendar day, because a flight may cross midnight.</summary>
+    public Dictionary<string, double> SecondsByDay { get; set; } = [];
+}
+
+/// <summary>
+/// One study session with all its rules. It knows nothing about Windows or the interface:
+/// the caller feeds it time and the list of forbidden windows and listens to events.
+/// </summary>
+public sealed class Flight
+{
+    public const int MaxPermits = 3;
+    public const double BrokenShare = 0.3;
+    public static readonly TimeSpan Grace = TimeSpan.FromSeconds(2), SameCountdown = TimeSpan.FromSeconds(5), PauseLength = TimeSpan.FromMinutes(5), PauseNotice = TimeSpan.FromSeconds(30);
+    static readonly int[] Countdowns = [20, 15, 10, 5];
+    static readonly TimeSpan LongAgo = TimeSpan.FromDays(1);
+
+    readonly HashSet<string> _muted = []; // windows that already «broke» a trial flight and are still open
+    List<Violator> _bad = [];
+    TimeSpan _badFor, _gap = LongAgo;
+    bool _noticed;
+
+    public FlightData Data { get; }
+    public IReadOnlyList<Violator> Violators => _bad;
+    public bool Asleep { get; private set; }
+    public string? Technical { get; private set; }
+    public event Action<FlightEvent>? Happened;
+
+    /// <summary>Continues a saved flight.</summary>
+    public Flight(FlightData data) => Data = data;
+
+    public static Flight Start(long subjectId, string subject, int minutes, bool trial, DateTimeOffset now)
+    {
+        var d = new FlightData { SubjectId = subjectId, SubjectName = subject, StartedAt = now, Planned = TimeSpan.FromMinutes(minutes), Trial = trial, PausesLeft = PausesFor(minutes) };
+        d.ReserveLeft = FullReserve(d.Planned);
+        return new(d);
+    }
+
+    public static int PausesFor(int minutes) => Math.Max(1, minutes / 30);
+    static TimeSpan FullReserve(TimeSpan planned) => TimeSpan.FromSeconds(60 * Math.Ceiling(planned.TotalHours));
+
+    public bool Finished => Data.State is FlightState.Arrived or FlightState.Broken;
+    public TimeSpan TimeLeft => Data.Planned - Data.Studied;
+
+    /// <summary>One minute of study is one point; a broken flight keeps 30 %.</summary>
+    public double Points => Data.Studied.TotalMinutes * (Data.State == FlightState.Broken ? BrokenShare : 1);
+
+    public void Tick(TimeSpan dt, DateOnly today)
+    {
+        if (dt <= TimeSpan.Zero || Finished || Asleep) return;
+        if (Data.State == FlightState.Paused)
+        {
+            Data.PauseLeft -= dt;
+            if (!_noticed && Data.PauseLeft <= PauseNotice && Data.PauseLeft > TimeSpan.Zero) { _noticed = true; Raise(FlightEvent.PauseEndsSoon); }
+            if (Data.PauseLeft <= TimeSpan.Zero) EndPause();
+            return;
+        }
+        if (Technical is not null) return;
+        if (Data.State == FlightState.Warning)
+        {
+            Data.CountdownLeft -= dt; Data.ReserveLeft -= dt; Data.SpentNow += dt;
+            if (Data.CountdownLeft <= TimeSpan.Zero || Data.ReserveLeft <= TimeSpan.Zero) TimeIsUp();
+            return;
+        }
+        var left = TimeLeft;
+        var add = dt < left ? dt : left;
+        Data.Studied += add;
+        string day = today.ToString("yyyy-MM-dd");
+        Data.SecondsByDay[day] = Data.SecondsByDay.GetValueOrDefault(day) + add.TotalSeconds;
+        // The time ran out before the warning: the flight has made it
+        if (Data.Studied >= Data.Planned) { Data.State = FlightState.Arrived; Raise(FlightEvent.Arrived); return; }
+        if (_bad.Count == 0) { if (Data.ClearedAgo < LongAgo) Data.ClearedAgo += dt; return; }
+        _badFor += dt;
+        if (_badFor >= Grace) StartWarning();
+    }
+
+    /// <summary>Tells the flight which forbidden windows are visible at this moment.</summary>
+    public void SetViolators(IReadOnlyList<Violator> seen)
+    {
+        if (Finished) return;
+        _muted.IntersectWith(seen.Select(v => v.Key));
+        var now = seen.Where(v => !_muted.Contains(v.Key)).ToList();
+        if (_bad.Count == 0 && now.Count > 0) { _gap = Data.ClearedAgo; _badFor = TimeSpan.Zero; }
+        bool changed = !_bad.Select(v => v.Key).SequenceEqual(now.Select(v => v.Key));
+        _bad = now;
+        if (Data.State != FlightState.Warning) return;
+        if (_bad.Count == 0) Clear(TimeSpan.Zero);
+        else if (changed) Raise(FlightEvent.WarningChanged);
+    }
+
+    void StartWarning()
+    {
+        // Back within five seconds: the previous countdown goes on instead of a new one
+        if (_gap >= SameCountdown || Data.CountdownLeft <= TimeSpan.Zero)
+        {
+            Data.Step++;
+            Data.SpentNow = TimeSpan.Zero;
+            Data.CountdownLeft = TimeSpan.FromSeconds(Countdowns[Math.Min(Data.Step, Countdowns.Length) - 1]);
+            Data.Warnings++;
+        }
+        if (Data.CountdownLeft > Data.ReserveLeft) Data.CountdownLeft = Data.ReserveLeft;
+        Data.State = FlightState.Warning;
+        Raise(FlightEvent.WarningStarted);
+    }
+
+    void Clear(TimeSpan clearedAgo)
+    {
+        Data.State = FlightState.Flying; Data.ClearedAgo = clearedAgo; _badFor = TimeSpan.Zero;
+        Raise(FlightEvent.WarningCleared);
+    }
+
+    void TimeIsUp()
+    {
+        if (!Data.Trial) { Break(BreakReason.Countdown, string.Join(", ", _bad.Select(v => v.Name))); return; }
+        _muted.UnionWith(_bad.Select(v => v.Key));
+        _bad = []; _badFor = TimeSpan.Zero;
+        Data.ReserveLeft = FullReserve(Data.Planned); Data.CountdownLeft = TimeSpan.Zero; Data.ClearedAgo = LongAgo;
+        Data.State = FlightState.Flying;
+        Raise(FlightEvent.TrialWouldBreak);
+    }
+
+    /// <summary>«Это для учёбы»: a permitted window was not a violation, so its seconds and countdown step come back.</summary>
+    public bool Permit(Violator v)
+    {
+        if (Finished || v.Permit is null || Data.PermitsLeft <= 0) return false;
+        Data.PermitsLeft--;
+        Data.Permits.Add(v.Permit);
+        Forgive(v.Key);
+        return true;
+    }
+
+    /// <summary>Removes a window from the warning as if it had never been there.</summary>
+    public void Forgive(string key)
+    {
+        _bad = [.. _bad.Where(x => x.Key != key)];
+        if (Data.State != FlightState.Warning) return;
+        if (_bad.Count > 0) { Raise(FlightEvent.WarningChanged); return; }
+        var full = FullReserve(Data.Planned);
+        Data.ReserveLeft = Data.ReserveLeft + Data.SpentNow < full ? Data.ReserveLeft + Data.SpentNow : full;
+        Data.Step = Math.Max(0, Data.Step - 1); Data.Warnings = Math.Max(0, Data.Warnings - 1); Data.CountdownLeft = TimeSpan.Zero;
+        Clear(LongAgo);
+    }
+
+    /// <summary>False when no pauses are left: the interface then asks whether to break the flight.</summary>
+    public bool TryPause()
+    {
+        if (Data.State is not (FlightState.Flying or FlightState.Warning) || Data.PausesLeft <= 0) return false;
+        Data.PausesLeft--; Data.PauseLeft = PauseLength; Data.State = FlightState.Paused; _noticed = false;
+        Raise(FlightEvent.PauseStarted);
+        return true;
+    }
+
+    public void EndPause()
+    {
+        if (Data.State != FlightState.Paused) return;
+        Data.PauseLeft = TimeSpan.Zero; Data.State = FlightState.Flying; Data.CountdownLeft = TimeSpan.Zero; Data.ClearedAgo = LongAgo;
+        _gap = LongAgo; _badFor = TimeSpan.Zero;
+        Raise(FlightEvent.PauseEnded);
+    }
+
+    public void Break(BreakReason reason, string text = "")
+    {
+        if (Finished) return;
+        Data.State = FlightState.Broken; Data.Reason = reason; Data.ReasonText = text;
+        Raise(FlightEvent.Broken);
+    }
+
+    /// <summary>Sleep, closed lid or a locked screen: everything stands still.</summary>
+    public void SetAsleep(bool asleep) { if (Asleep != asleep) { Asleep = asleep; Raise(FlightEvent.HoldChanged); } }
+
+    /// <summary>Something broke that is not the person's fault: the timer waits, nothing is lost.</summary>
+    public void SetTechnical(string? reason) { if (Technical != reason) { Technical = reason; Raise(FlightEvent.HoldChanged); } }
+
+    void Raise(FlightEvent e) => Happened?.Invoke(e);
+}
