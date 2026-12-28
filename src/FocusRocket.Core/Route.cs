@@ -39,12 +39,19 @@ public static class Route
         new(18900, 4.2 * 9.4607e12, "proxima"),
     ];
 
-    /// <summary>Up to Saturn there is something new at least every second day of study.</summary>
+    /// <summary>Up to Saturn there is something new at least every four hours of study.</summary>
     public static readonly IReadOnlyList<Meeting> Meetings =
     [
-        new(74, "satellites"), new(219, "webb"), new(420, "comet"), new(630, "flare"), new(845, "phobos"), new(1050, "meteors"), new(1291, "ceres"),
-        new(1680, "counter"), new(2040, "trojans"), new(2110, "galilean"), new(2400, "ice"), new(2730, "leonids"), new(3140, "titan"),
+        new(74, "satellites"), new(112, "chandra"), new(146, "turtles"), new(188, "apollo"),
+        new(219, "webb"), new(302, "bennu"), new(420, "comet"), new(525, "sail"), new(630, "flare"), new(738, "roadster"),
+        new(845, "phobos"), new(900, "rover"), new(975, "helicopter"), new(1050, "meteors"), new(1155, "dawn"),
+        new(1291, "ceres"), new(1400, "vesta"), new(1540, "psyche"), new(1680, "counter"), new(1800, "pioneer"), new(1920, "lucy"), new(2040, "trojans"),
+        new(2110, "galilean"), new(2235, "pearls"), new(2400, "ice"), new(2565, "voyager"), new(2730, "leonids"), new(2920, "cassini"), new(3140, "titan"),
+        new(3800, "chariklo"), new(5460, "newhorizons"), new(7360, "halley"), new(9990, "eris"), new(15490, "oumuamua"),
     ];
+
+    /// <summary>The keys of all places and meetings the rocket has already passed.</summary>
+    public static IEnumerable<string> Passed(double points) => Stops.Skip(1).Where(s => s.Points <= points + 1e-6).Select(s => s.Key).Concat(Meetings.Where(m => m.Points <= points + 1e-6).Select(m => m.Key));
 
     public static RoutePlace At(double points)
     {

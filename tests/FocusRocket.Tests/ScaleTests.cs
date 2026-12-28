@@ -28,6 +28,7 @@ public class ScaleTests
 
     [Fact] public void Nothing_is_cut_off_in_Russian() => NothingIsCutOff("ru");
     [Fact] public void Nothing_is_cut_off_in_English() => NothingIsCutOff("en");
+    [Fact] public void Nothing_is_cut_off_in_Czech() => NothingIsCutOff("cs");
     static void NothingIsCutOff(string language)
     {
         var bad = new List<string>(); Hidden.Run(h => { h.Store.SetSetting("language", language); Loc.Use(language); foreach (var s in Screens) Walk(h, language, s, bad); }, Fill);
@@ -58,7 +59,7 @@ public class ScaleTests
         h.Click(Loc.T("lists.inside", "docs.oracle.com/javase")); Look("inside"); h.Click(Loc.T("lists.keepAsIs")); h.Click(Loc.T("lists.remove", "docs.oracle.com")); Look("removal"); h.Click(Loc.T("common.cancel")); h.Click(Loc.T("lists.stop")); Hidden.Pump(40); Look("stop list"); Named<RadioButton>("NavFlight").IsChecked = true;
         foreach (string page in new[] { "NavAwards", "NavStats", "NavSettings" }) { Named<RadioButton>(page).IsChecked = true; Look(page); }
         h.Inside<RadioButton>("StatsPage", "ByAll").IsChecked = true; Named<RadioButton>("NavStats").IsChecked = true; h.Inside<RadioButton>("StatsPage", "ByAll").IsChecked = true; Look("all time"); Named<RadioButton>("NavSettings").IsChecked = true; h.Click(h.Controller.Keys.Name); Look("new keys"); h.Click(Loc.T("set.clear")); Look("journal"); h.Click(Loc.T("common.cancel"));
-        h.Click(Loc.T("set.again")); for (int i = 0; i < 6; i++) { Look("tour " + i); if (i < 5) h.Click(Loc.T("tour.next")); } h.Click(Loc.T("tour.done")); Named<RadioButton>("NavFlight").IsChecked = true;
+        h.Click(Loc.T("set.again")); for (int i = 0; i < TourView.Steps.Length; i++) { Look("tour " + i); if (i < TourView.Steps.Length - 1) h.Click(Loc.T("tour.next")); } h.Click(Loc.T("tour.done")); Named<RadioButton>("NavFlight").IsChecked = true;
         // The same as after a flight, only the window stays out of sight
         var flown = new FlightResult(false, BreakReason.Countdown, "Telegram Desktop, YouTube", 37.8, 11.3, 200, 221.3, [new(RuleKind.Site, "notes.example", "notes.example"), new(RuleKind.Video, "x", "YouTube: Лекция 4, часть вторая")], 1, false) { Awards = ["moon", "border", "clean", "five", "back"] }; typeof(MainWindow).GetField("_permits", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(h.Window, flown.Permits.ToList()); h.Invoke("Show", Named<UIElement>("ResultPage")); h.Invoke("FillResult", flown); Look("result"); h.Invoke("OnAgain", h.Window, new RoutedEventArgs());
         // The check with everything it can have at once, and the help over it

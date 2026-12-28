@@ -100,6 +100,8 @@ public sealed class Controller : IDisposable
     public void SetMotion(bool on) { Motion.Allowed = on; Store.SetSetting("motion", on ? "on" : "off"); }
     public void SetKeys(Hotkey keys) { Keys = keys; Store.SetSetting("keys", keys.Saved); }
     public void TakeCopy(string file) { Store.TakeCopy(file); Recall(); }
+    /// <returns>False when the copy of what is here could not be saved: then everything stays as it was.</returns>
+    public bool ResetProgress() { try { Store.ResetProgress(); return true; } catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException) { return false; } }
 
     // ---- before the flight ----
 

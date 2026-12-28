@@ -27,14 +27,14 @@ part() { # the number of the part and its filter, or a command after --
 }
 
 T=FullyQualifiedName; all=0; bad=0; list=()
-quick=("kind!=screen&kind!=look&kind!=long&kind!=setup&$T!~Nothing_is_cut_off" "$T~Nothing_is_cut_off_in_Russian" "$T~Nothing_is_cut_off_in_English")
+quick=("kind!=screen&kind!=look&kind!=long&kind!=setup&$T!~Nothing_is_cut_off" "$T~Nothing_is_cut_off_in_Russian" "$T~Nothing_is_cut_off_in_English" "$T~Nothing_is_cut_off_in_Czech")
 screen=("$T~ScreenRulesTests.Check_" "$T~ScreenFlightTests&$T!~ScreenFlightTests.A_" "$T~ScreenFlightTests.A_" "$T~ScreenRulesTests&$T!~ScreenRulesTests.Check&$T!~never_late|$T~WatcherTests" "$T~ScreenRulesTests.Checks_"
   "$T~ScreenFailureTests" "$T~ScreenPagesTests" "$T~ScreenRandomTests" "$T~ScreenChromeMoreTests.O|$T~ScreenChromeMoreTests.The" "$T~ScreenChromeTests" "$T~ScreenChromeMoreTests&$T!~ScreenChromeMoreTests.O&$T!~ScreenChromeMoreTests.The")
 case "$1" in
-  --) shift; part 16 -- "$*"; exit ;;
+  --) shift; part 20 -- "$*"; exit ;;
   quick) parts=("${quick[@]}") ;;
   "") parts=("${quick[@]}" "${screen[@]}" "node tests/extension/run.mjs" "$T~InstallerTests") ;; # the installer is checked as setup.sh has built it
-  *) parts=("$@"); all=15 ;; # their logs do not overwrite the logs of the whole run
+  *) parts=("$@"); all=19 ;; # their logs do not overwrite the logs of the whole run
 esac
 first=$((all + 1))
 for f in "${parts[@]}"; do

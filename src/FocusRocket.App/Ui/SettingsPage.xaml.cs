@@ -2,48 +2,51 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 using FocusRocket.App.Data;
 using FocusRocket.App.Platform;
 using FocusRocket.App.Scene;
 using FocusRocket.Core;
-using Translation = FocusRocket.Core.Language; // a page has its own property Language
 
 namespace FocusRocket.App.Ui;
 
-/// <summary>Everything that can be changed: language, sound, motion, keys; the copies of the data and the journal. A change works at once.</summary>
+/// <summary>Everything that can be changed: language, sound, motion, keys; the copies of the data, the journal and the progress. A change works at once.</summary>
 public partial class SettingsPage : UserControl
 {
     Controller _c = null!;
-    Action<string, string, string, string, Action<string?>> _ask = null!;
-    bool _filling, _catching;
+    Question _ask = null!;
+    readonly DispatcherTimer _looking = new() { Interval = TimeSpan.FromMilliseconds(700) };
+    bool _filling, _catching, _linked;
 
-    public event Action? TourAsked;
-    /// <summary>The data have been replaced by a copy, so every page is out of date.</summary>
+    public event Action? TourAsked, ChromeHelpAsked;
+    /// <summary>The Chrome extension has just answered for the first time: its help is no longer needed.</summary>
+    public event Action? Linked;
+    /// <summary>The data have been replaced by a copy, or the progress starts from scratch, so every page is out of date.</summary>
     public event Action? DataReplaced;
 
-    public SettingsPage() => InitializeComponent();
+    public SettingsPage()
+    {
+        InitializeComponent();
+        _looking.Tick += (_, _) => Look();
+        IsVisibleChanged += (_, _) => { if (IsVisible) _looking.Start(); else _looking.Stop(); };
+    }
 
     /// <param name="ask">The dialog of the main window.</param>
-    public void Connect(Controller c, Action<string, string, string, string, Action<string?>> ask)
+    public void Connect(Controller c, Question ask)
     {
         (_c, _ask) = (c, ask);
-        foreach (string code in Translation.Codes.Reverse())
-        {
-            string name = new Translation(code).Name;
-            var b = new RadioButton { Style = (Style)FindResource("Segment"), GroupName = "Language", Content = name, Tag = code };
-            b.Checked += (_, _) => { if (!_filling) _c.UseLanguage(code); };
-            LanguageList.Children.Add(b);
-        }
+        Languages.Chosen += _c.UseLanguage;
     }
 
     public void Load()
     {
         _filling = true;
-        foreach (RadioButton b in LanguageList.Children) b.IsChecked = (string)b.Tag == Loc.Now.Code;
+        Languages.Follow();
         SoundOn.IsChecked = _c.SoundOn; Volume.Value = _c.Volume; MotionOn.IsChecked = Motion.Allowed;
         _filling = false;
         Version.Text = "Focus Rocket " + typeof(App).Assembly.GetName().Version!.ToString(3);
         MotionNote.Text = Loc.T(SystemParameters.ClientAreaAnimation ? "set.motionNote" : "set.motionWindows");
+        ShowLink();
         ShowSound();
         StopCatching(Loc.T("set.keysNote"));
         var last = _c.Store.LastCopy();
@@ -51,7 +54,16 @@ public partial class SettingsPage : UserControl
         long lines = _c.Store.JournalLines();
         JournalNote.Text = lines == 0 ? Loc.T("set.journalEmpty") : Loc.N("set.journalNote", (int)lines);
         ClearJournal.IsEnabled = lines > 0;
+        var now = _c.Store.Contents();
+        ProgressNote.Text = now.Flights == 0 ? Loc.T("set.progressNone") : Tell(now);
+        ResetProgress.IsEnabled = now.Flights > 0;
     }
+
+    // ---- the Chrome extension ----
+
+    void ShowLink() { _linked = _c.Chrome.Connected; ChromeNote.Text = Loc.T(_linked ? "set.linked" : "set.unlinked"); ChromeNote.Foreground = (System.Windows.Media.Brush)FindResource(_linked ? "Allow" : "Gold"); }
+    internal void Look() { bool before = _linked; ShowLink(); if (_linked && !before) Linked?.Invoke(); }
+    void OnChrome(object s, RoutedEventArgs e) => ChromeHelpAsked?.Invoke();
 
     // ---- sound and motion ----
 
@@ -127,8 +139,8 @@ public partial class SettingsPage : UserControl
     internal void Offer(string file)
     {
         if (_c.Store.Look(file) is not { } copy) { _ask(Loc.T("set.badTitle"), Loc.T("set.badText"), Loc.T("common.close"), "", _ => { }); return; }
-        string Tell(Contents x) => Loc.T("set.contents", Lists(x.Lists), Loc.N("set.flights", x.Flights), Texts.Points(x.Points));
-        _ask(Loc.T("set.takeAsk"), Loc.T("set.takeText", Tell(copy), Tell(_c.Store.Contents())), Loc.T("set.takeYes"), Loc.T("common.cancel"), yes =>
+        static string All(Contents x) => Loc.T("set.contents", Loc.N("set.lists", x.Lists), Loc.N("set.flights", x.Flights), Texts.Points(x.Points));
+        _ask(Loc.T("set.takeAsk"), Loc.T("set.takeText", All(copy), All(_c.Store.Contents())), Loc.T("set.takeYes"), Loc.T("common.cancel"), yes =>
         {
             if (yes is null) return;
             _c.TakeCopy(file);
@@ -136,10 +148,22 @@ public partial class SettingsPage : UserControl
         });
     }
 
-    static string Lists(int n) => Loc.N("set.lists", n);
+    static string Tell(Contents x) => Loc.T("set.progressNote", Loc.N("set.flights", x.Flights), Texts.Points(x.Points));
 
     void OnClear(object s, RoutedEventArgs e) =>
         _ask(Loc.T("set.clearTitle"), Loc.T("set.clearText"), Loc.T("set.clear"), Loc.T("common.cancel"), yes => { if (yes is null) return; _c.Store.ClearJournal(); Load(); });
 
     void OnTour(object s, RoutedEventArgs e) => TourAsked?.Invoke();
+
+    /// <summary>Nothing brings it back at once, so the person is asked twice.</summary>
+    void OnReset(object s, RoutedEventArgs e) =>
+        _ask(Loc.T("set.resetAsk"), Loc.T("set.resetText"), Loc.T("set.resetYes"), Loc.T("common.cancel"), yes =>
+        {
+            if (yes is null) return;
+            _ask(Loc.T("set.resetSure"), Loc.T("set.resetSureText", Tell(_c.Store.Contents())), Loc.T("set.resetLast"), Loc.T("common.cancel"), sure =>
+            {
+                if (sure is null) return;
+                if (_c.ResetProgress()) DataReplaced?.Invoke(); else _ask(Loc.T("set.resetBad"), Loc.T("set.resetBadText"), Loc.T("common.close"), "", _ => { });
+            }, Risk.LastChance);
+        }, Risk.Loss);
 }

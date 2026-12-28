@@ -18,8 +18,9 @@ public class ScreenPagesTests
 
     [Fact] public void The_first_visit()
     {
-        using var a = new AppDriver(1, s => s.SetSetting("tour", "new")); Assert.Equal("Добро пожаловать на борт", a.Text("TourTitle", 20)); a.Click("English"); AppDriver.Until(() => a.Text("TourTitle") == "Welcome aboard", "English"); a.Click("Русский"); foreach (string title in new[] { "Белые списки", "Решает самое узкое правило", "Стоп-список", "Расширение для Chrome", "Что бывает в полёте" }) { a.Click("TourNext"); AppDriver.Until(() => a.Text("TourTitle") == title, title); }
-        a.Click("Заполнить первый список"); a.Text("LinkBox"); Assert.False(a.Has("TourTitle")); AppDriver.CloseWindow("Focus Rocket"); AppDriver.Until(() => AppDriver.Running().Count == 0, "the program has left"); a.Launch(); a.Text("WayTitle", 20); Assert.False(a.Has("TourTitle")); NoErrors(a); // only once
+        using var a = new AppDriver(1, s => s.SetSetting("tour", "new")); void Title(string title) => AppDriver.Until(() => a.Now("TourTitle") == title, title); Assert.Equal("Добро пожаловать на борт", a.Text("TourTitle", 20)); a.Choose("Languages", "English"); Title("Welcome aboard"); a.Choose("Languages", "Русский"); Title("Добро пожаловать на борт");
+        a.Click("TourNext"); Title("Начнём со списков"); a.Click("Списки"); /* what the arrow points at can be pressed */ foreach (string title in new[] { "Добавь программы", "Добавь сайты", "Зелёное можно, красное нельзя", "Стоп-список", "Расширение для Chrome", "Ачивки и статистика", "Что бывает в полёте" }) { Title(title); a.Click("TourNext"); }
+        Title("Можно лететь"); a.Click("Start"); a.Text("CheckList"); Assert.False(a.Has("TourTitle")); a.Click("Отмена"); a.Text("WayTitle"); AppDriver.CloseWindow("Focus Rocket"); AppDriver.Until(() => AppDriver.Running().Count == 0, "the program has left"); a.Launch(); a.Text("WayTitle", 20); Assert.False(a.Has("TourTitle")); NoErrors(a); // only once
     }
 
     [Fact] public void A_flight_brings_achievements_a_meeting_and_a_line_in_the_statistics()
@@ -46,6 +47,6 @@ public class ScreenPagesTests
     [Fact] public void Settings_work_at_once_and_stay()
     {
         using var a = new AppDriver(1, s => { From(30)(s); for (int i = 0; i < 3; i++) s.AddViolation(Guid.NewGuid(), "Telegram", DateTimeOffset.Now, 3, "cleared"); }); a.Text("WayTitle", 20); a.Click("Настройки"); Assert.Equal("Focus Rocket " + typeof(App.App).Assembly.GetName().Version!.ToString(3), a.Text("Version")); Assert.Equal("В нём 3 записи", a.Text("JournalNote"));
-        a.Click("English"); AppDriver.Until(() => a.Text("JournalNote") == "It has 3 entries", "English"); a.Click("Clear"); a.Text("DialogTitle"); a.Click("DialogYes"); AppDriver.Until(() => a.Text("JournalNote") == "It is empty now", "the journal is empty"); AppDriver.CloseWindow("Focus Rocket"); AppDriver.Until(() => AppDriver.Running().Count == 0, "the program has left"); a.Launch(); Assert.Equal("On the way to the ISS", a.Text("WayTitle", 20)); NoErrors(a);
+        a.Choose("Languages", "English"); AppDriver.Until(() => a.Text("JournalNote") == "It has 3 entries", "English"); a.Click("Clear"); a.Text("DialogTitle"); a.Click("DialogYes"); AppDriver.Until(() => a.Text("JournalNote") == "It is empty now", "the journal is empty"); AppDriver.CloseWindow("Focus Rocket"); AppDriver.Until(() => AppDriver.Running().Count == 0, "the program has left"); a.Launch(); Assert.Equal("On the way to the ISS", a.Text("WayTitle", 20)); NoErrors(a);
     }
 }

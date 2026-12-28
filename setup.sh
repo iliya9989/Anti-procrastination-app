@@ -22,8 +22,9 @@ compile() { # the name of the program, then its additional parts
   local out=$1; shift
   {
     printf '%s\n' -nologo -nostdlib+ -target:winexe -platform:x64 -optimize+ -langversion:latest "-out:$(cygpath -w "$out")" -win32icon:src/FocusRocket.App/Assets/rocket.ico -win32manifest:setup/app.manifest
-    for r in mscorlib System System.Core System.Xaml System.IO.Compression System.IO.Compression.FileSystem WPF\\WindowsBase WPF\\PresentationCore WPF\\PresentationFramework; do echo "-r:\"$framework\\$r.dll\""; done
+    for r in mscorlib System System.Core System.Xaml System.IO.Compression System.IO.Compression.FileSystem System.Web.Extensions WPF\\WindowsBase WPF\\PresentationCore WPF\\PresentationFramework; do echo "-r:\"$framework\\$r.dll\""; done
     for f in Nunito-SemiBold Nunito-ExtraBold PixelifySans-SemiBold; do echo "-resource:src/FocusRocket.App/Fonts/$f.ttf,$f.ttf"; done
+    for f in src/FocusRocket.Core/Languages/*.json; do echo "-resource:$f,$(basename "$f")"; done
     printf '%s\n' -resource:setup/banner.png,banner.png -resource:src/FocusRocket.App/Assets/rocket.ico,rocket.ico "$@" setup/Setup.cs "$work/Version.cs"
   } > "$work/compile.rsp"
   .tools/dotnet/dotnet.exe .tools/dotnet/sdk/*/Roslyn/bincore/csc.dll -noconfig "@$work/compile.rsp"

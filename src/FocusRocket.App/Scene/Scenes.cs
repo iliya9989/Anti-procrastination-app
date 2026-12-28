@@ -91,6 +91,7 @@ public sealed class Panorama
     readonly Body _home, _goal, _far, _dot;
     readonly Canvas _back, _b;
     readonly (double, double) _from, _control, _to;
+    readonly List<(Thing What, int X, int Y, Body Draw)> _things = [];
     double _drift, _last;
 
     /// <param name="leg">See <see cref="Legs"/>: 0 is from the Earth to the Moon.</param>
@@ -115,6 +116,8 @@ public sealed class Panorama
         if (leg == 2) Bodies.Belt(_back, _tx, _ty, -.42, w); else if (leg == 3) Bodies.Belt(_back, _ex, _ey - R * .5, .16, w);
         if (Glow[leg] > 0) Halo(_back, _ex, _ey, leg == 5 ? R * 7 / 10 : R, Glow[leg], Art.Light, Ramp(look.Haze));
         (_from, _control, _to) = Path(w, h, leg);
+        var frame = new Frame(w, h);
+        foreach (var thing in Things.All.Where(x => x.Leg == leg)) { var (x, y) = thing.At(frame); _things.Add((thing, Round(x), Round(y), thing.Make(frame))); }
     }
 
     static ((double, double) From, (double, double) Control, (double, double) To) Path(int w, int h, int leg)
@@ -129,7 +132,9 @@ public sealed class Panorama
     /// <param name="pos">Where the rocket is on this leg, from 0 to 1.</param>
     /// <param name="ghost">Where it will be after the planned flight; 1 lights up the goal.</param>
     /// <param name="boost">From 0 to 1: the take-off burst.</param>
-    public Canvas Draw(double t, double pos, double ghost, double boost, IReadOnlyList<Mark>? marks = null)
+    /// <param name="earned">The keys of everything the person has earned: only that can be seen.</param>
+    /// <param name="fresh">What the last flight has brought: it sparkles.</param>
+    public Canvas Draw(double t, double pos, double ghost, double boost, IReadOnlyList<Mark>? marks = null, IReadOnlySet<string>? earned = null, IReadOnlySet<string>? fresh = null)
     {
         var b = _b;
         double dt = Math.Min(.2, Math.Max(0, t - _last)); _last = t; _drift -= dt * (1.4 + boost * 90);
@@ -153,8 +158,12 @@ public sealed class Panorama
             if (p.X > P.X - 32 && p.X < P.X + 16) continue;
             b.Set(p.X, p.Y, q < pos ? Gold : q <= ghost ? Cream : _stars[1]);
         }
+        void Stand(bool behind) { foreach (var (what, x, y, draw) in _things) if (what.Behind == behind && earned?.Contains(what.Key) == true) draw(b, x, y, t); }
+        Stand(true);
         _home(b, _ex, _ey, t);
         _goal(b, _tx, _ty, t);
+        Stand(false);
+        if (fresh is not null) foreach (var (what, x, y, _) in _things) if (what.Width > 0 && fresh.Contains(what.Key)) Sparkle(b, x, y, what.Width, what.Height, t);
         var g = Curve(_from, _control, _to, ghost);
         bool taken = marks?.Any(m => Curve(_from, _control, _to, m.Position) is var p && Math.Abs(p.X - g.X) < Signs.Radius + 4) == true; // the sign of the planned place would hide the question mark
         if (ghost > pos + .02 && ghost < .99 && !taken)
@@ -181,6 +190,18 @@ public sealed class Panorama
         Flame(b, px - 15, py, -1, 0, 11 + boost * 14, 2.8 + boost, t, Art.Fire);
         Put(b, Art.Rocket, px - 14, py - 9);
         return b;
+    }
+
+    /// <summary>Small sparks around a new thing.</summary>
+    static void Sparkle(Canvas b, int x, int y, int w, int h, double t)
+    {
+        for (int i = 0; i < 9; i++)
+        {
+            double q = t * .8 + i / 9.0; int n = (int)Math.Floor(q); double a = q - n, way = (i + Hash(i, n, 31)) * .698, far = 1.05 + a * .35;
+            int X = Round(x + Math.Cos(way) * (w * .6 + 3) * far), Y = Round(y + Math.Sin(way) * (h * .6 + 3) * far);
+            b.Set(X, Y, a < .5 ? White : Gold);
+            if (a < .35) { b.Set(X + 1, Y, Gold); b.Set(X - 1, Y, Gold); b.Set(X, Y + 1, Gold); b.Set(X, Y - 1, Gold); }
+        }
     }
 }
 

@@ -14,6 +14,18 @@ using Canvas = System.Windows.Controls.Canvas;
 
 namespace FocusRocket.App.Ui;
 
+/// <summary>How much the answer «yes» takes away.</summary>
+public enum Risk
+{
+    None,
+    /// <summary>Something will be gone: the button is red, and Enter means «no».</summary>
+    Loss,
+    /// <summary>The second question about the same. The buttons change places, so a double click cannot answer both.</summary>
+    LastChance,
+}
+
+public delegate void Question(string title, string text, string yes, string no, Action<string?> answer, Risk risk = Risk.None);
+
 /// <summary>The space with the rocket: planning a flight, the check before it and its result. The lists are in MainWindow.Lists.cs.</summary>
 public partial class MainWindow : Window
 {
@@ -72,10 +84,12 @@ public partial class MainWindow : Window
         _checking.Tick += (_, _) => RefreshCheck();
         SettingsPage.Connect(c, Ask);
         SettingsPage.DataReplaced += OnDataReplaced;
-        SettingsPage.TourAsked += () => Tour.Begin(NothingAllowed());
-        Tour.Connect(c);
-        Tour.ChromeHelpAsked += () => OnChromeHelp(this, new());
-        Tour.Over += toLists => { _c.Store.SetSetting("tour", "done"); if (toLists) NavLists.IsChecked = true; };
+        SettingsPage.TourAsked += Tour.Begin;
+        SettingsPage.ChromeHelpAsked += () => OnChromeHelp(this, new());
+        SettingsPage.Linked += CloseHelp;
+        Tour.Connect(TourSteps());
+        Tour.LanguageChosen += c.UseLanguage;
+        Tour.Over += () => _c.Store.SetSetting("tour", "done");
         Loc.Changed += Translate;
         Closed += (_, _) => Loc.Changed -= Translate;
         BuildIcons();
@@ -84,10 +98,8 @@ public partial class MainWindow : Window
         LoadSubjects();
         ShowHome();
         // Those who have already flown know everything, even if they have never seen it
-        if (c.Store.Setting("tour") != "done" && c.Store.FlightCount() == 0 && c.Unfinished() is null) Tour.Begin(NothingAllowed());
+        if (c.Store.Setting("tour") != "done" && c.Store.FlightCount() == 0 && c.Unfinished() is null) Tour.Begin();
     }
-
-    bool NothingAllowed() => _c.Store.Subjects().TrueForAll(s => !_c.Store.Rules(s.Id).Exists(r => r.Rule.Allow));
 
     // A screen was plugged in or out, and the one that is left may be smaller
     void OnScreens(object? s, EventArgs e) => Dispatcher.BeginInvoke(async () => { await Task.Delay(600); if (IsVisible && _c.Flight is null) Fit(); });
@@ -200,6 +212,7 @@ public partial class MainWindow : Window
         Skin.Use(leg);
         PaintTitle();
         Space.Leg = leg; Space.Position = position; Space.Ghost = planned is { } after ? Legs.Ghost(leg, after) : position; Space.Marks = Legs.Marks(leg, points);
+        Space.Earned = Route.Passed(points).Concat(_c.Store.Awards().Select(a => a.Code)).ToHashSet();
         GoalName.Text = goal.Name; GoalKm.Text = goal.Key == "moon" ? Loc.T("home.moonKm") : Texts.Round(goal.Km);
         PlaceHints();
     }
@@ -213,7 +226,7 @@ public partial class MainWindow : Window
         Native.DwmSetInt(h, 35, ref colour, 4);
     }
 
-    /// <summary>The circles are a part of the picture, so over each of them stands something the mouse can feel.</summary>
+    /// <summary>The circles and the things are a part of the picture, so over each of them stands something the mouse can feel.</summary>
     void PlaceHints()
     {
         const double size = Signs.Radius * 8 + 4;
@@ -227,6 +240,13 @@ public partial class MainWindow : Window
             var at = Space.PointOf(m.Position);
             Canvas.SetLeft(hint, at.X - size / 2); Canvas.SetTop(hint, at.Y - size / 2);
             Hints.Children.Add(hint);
+        }
+        foreach (var (what, middle, room) in Space.Standing())
+        {
+            var hint = new Border { Width = room.Width, Height = room.Height, Background = Brushes.Transparent, ToolTip = what.Tip };
+            ToolTipService.SetInitialShowDelay(hint, 150);
+            Canvas.SetLeft(hint, middle.X - room.Width / 2); Canvas.SetTop(hint, middle.Y - room.Height / 2);
+            Hints.Children.Insert(0, hint); // the checkpoints are more important
         }
     }
 
@@ -262,7 +282,7 @@ public partial class MainWindow : Window
     void OnNavigate(object s, RoutedEventArgs e)
     {
         if (!_ready || _switching) return;
-        if (s == NavLists) { ShowLists(); return; }
+        if (s == NavLists) { ShowLists(); if (Tour.Now == "lists") Tour.Next(); return; } // the person has pressed what the arrow points at
         LeaveLists();
         if (s == NavAwards) { Show(AwardsPage); AwardsPage.Load(_c.Store); }
         else if (s == NavStats) { Show(StatsPage); StatsPage.Open(_c.Store); }
@@ -282,6 +302,7 @@ public partial class MainWindow : Window
 
     async void OnStart(object s, RoutedEventArgs e)
     {
+        Tour.Finish(); // its last arrow points at this very button
         StartButton.IsEnabled = false;
         Keyboard.ClearFocus();
         _extra.Clear(); ExtraList.ItemsSource = null;
@@ -309,7 +330,7 @@ public partial class MainWindow : Window
         CheckChrome.Text = Loc.T(linked ? "check.linked" : "check.unlinked");
         ChromeMark.Fill = (Brush)FindResource(linked ? "Teal" : "Gold"); ChromeMark.Data = Geometry.Parse(linked ? Tick : Alarm);
         ChromeHelp.Visibility = linked ? Visibility.Collapsed : Visibility.Visible;
-        if (linked && DialogShade.Visibility == Visibility.Visible && DialogTitle.Text == Loc.T("help.title")) Answer(null);
+        if (linked) CloseHelp();
 
         if (!_saves && ++_tries % 5 == 0) _saves = _c.Store.CanSave(); // perhaps there is room on the disk again
         CheckSave.Text = Loc.T(_saves ? "check.saves" : "check.notSaved");
@@ -369,6 +390,7 @@ public partial class MainWindow : Window
         Nav.Visibility = Visibility.Visible;
         FillResult(r);
         SetScene(r.After, null);
+        Space.Fresh = r.Awards.Concat(Route.Passed(r.After).Except(Route.Passed(r.Before))).ToHashSet();
         Appear();
     }
 
@@ -428,12 +450,14 @@ public partial class MainWindow : Window
 
     // ---- dialogs ----
 
-    void Ask(string title, string text, string yes, string no, Action<string?> answer)
+    void Ask(string title, string text, string yes, string no, Action<string?> answer, Risk risk = Risk.None)
     {
         DialogTitle.Text = title; DialogText.Text = text; DialogYes.Content = yes; DialogNo.Content = no; _answer = answer;
         DialogNo.Visibility = no.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DialogYes.Style = (Style)FindResource(risk == Risk.None ? "Primary" : "Remove");
+        DialogButtons.Children.Remove(DialogNo); DialogButtons.Children.Insert(risk == Risk.LastChance ? 0 : 1, DialogNo);
         DialogShade.Visibility = Visibility.Visible;
-        Dispatcher.BeginInvoke(DialogYes.Focus, DispatcherPriority.Input);
+        Dispatcher.BeginInvoke((risk == Risk.None ? DialogYes : DialogNo).Focus, DispatcherPriority.Input);
     }
 
     void Answer(string? v) { DialogShade.Visibility = Visibility.Collapsed; var a = _answer; _answer = null; a?.Invoke(v); }
@@ -447,6 +471,8 @@ public partial class MainWindow : Window
         else if (e.Key == Key.Escape && DialogShade.Visibility != Visibility.Visible && CheckShade.Visibility == Visibility.Visible) { OnCheckCancel(this, e); e.Handled = true; }
         base.OnPreviewKeyDown(e);
     }
+
+    void CloseHelp() { if (DialogShade.Visibility == Visibility.Visible && DialogTitle.Text == Loc.T("help.title")) Answer(null); }
 
     void OnChromeHelp(object s, RoutedEventArgs e)
     {

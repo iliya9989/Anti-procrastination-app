@@ -13,16 +13,16 @@ public sealed record Mark(string Key, bool Meeting, int Points, double Position,
 /// <summary>Which scene belongs to a number of points, and where the rocket and the checkpoints stand on its path.</summary>
 public static class Legs
 {
-    // Between these points the rocket moves evenly. The first places stand apart from each other, otherwise their circles would touch.
+    // Between these points the rocket moves evenly. The places stand so far from each other that their circles do not touch even in the smallest window.
     // Behind Saturn there is one scene for the rest of the route, up to the nearest star
     static readonly (int Points, double Position)[][] Knots =
     [
-        [(0, 0), (25, .08), (60, .215), (74, .35), (210, 1)],
+        [(0, 0), (25, .085), (60, .21), (74, .335), (210, 1)],
         [(210, 0), (840, 1)],
         [(840, 0), (1260, 1)],
         [(1260, 0), (2100, 1)],
         [(2100, 0), (3150, 1)],
-        [(3150, 0), (4620, .2), (6300, .4), (8400, .6), (11550, .8), (18900, 1)],
+        [(3150, 0), (4620, .2), (6300, .415), (8400, .623), (11550, .821), (18900, 1)],
     ];
 
     public static int Count => Knots.Length;

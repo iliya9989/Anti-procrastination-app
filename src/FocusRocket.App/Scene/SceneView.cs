@@ -53,6 +53,11 @@ public sealed class PanoramaView : SceneView
     public double Position { get; set; } = .5;
     public double Ghost { get; set; } = .5;
     public IReadOnlyList<Mark> Marks { get; set; } = [];
+    /// <summary>The keys of everything that was earned: these things stand in the picture.</summary>
+    public IReadOnlySet<string> Earned { get; set; } = new HashSet<string>();
+    /// <summary>What the last flight has brought. It sparkles for a while.</summary>
+    public IReadOnlySet<string> Fresh { get => _fresh; set { _fresh = value; _freshFrom = _clock.Elapsed.TotalSeconds; } }
+    IReadOnlySet<string> _fresh = new HashSet<string>(); double _freshFrom;
     public int Leg { get => _leg; set { if (_leg != value) { _leg = value; Resized(Columns, Rows); } } }
 
     public void Boost() => _boostFrom = _clock.Elapsed.TotalSeconds;
@@ -82,7 +87,14 @@ public sealed class PanoramaView : SceneView
     protected override Canvas? Draw(double t)
     {
         double g = _clock.Elapsed.TotalSeconds - _boostFrom, boost = g < .35 ? g / .35 : g < 1.9 ? 1 : g < 2.7 ? (2.7 - g) / .8 : 0;
-        return _scene?.Draw(t, Position, Ghost, boost, Marks);
+        return _scene?.Draw(t, Position, Ghost, boost, Marks, Earned, _clock.Elapsed.TotalSeconds - _freshFrom < 20 ? _fresh : null);
+    }
+
+    /// <summary>The things that can be seen now and have a place of their own, each with its middle and its size on the screen.</summary>
+    internal IEnumerable<(Thing What, Point Middle, Size Size)> Standing()
+    {
+        var frame = new Frame(Columns, Rows);
+        foreach (var what in Things.All) if (what.Leg == _leg && what.Width > 0 && Earned.Contains(what.Key)) { var (x, y) = what.At(frame); yield return (what, new((x + .5) * PixelSize, (y + .5) * PixelSize), new(what.Width * PixelSize, what.Height * PixelSize)); }
     }
 
     /// <summary>Where on the screen a place on the path is, in points.</summary>
@@ -97,6 +109,30 @@ public sealed class StripView : SceneView
     public StripMood Mood { get; set; }
     protected override void Resized(int columns, int rows) => _scene = new(columns, rows, Skin.Leg);
     protected override Canvas? Draw(double t) => _scene?.Draw(t, Mood);
+}
+
+/// <summary>The large arrow of the introduction.</summary>
+public sealed class ArrowView : FrameworkElement
+{
+    const int Pixel = 4;
+    public const int Length = 13 * Pixel, Thickness = 11 * Pixel;
+    System.Windows.Controls.Dock _points = System.Windows.Controls.Dock.Bottom;
+
+    public ArrowView() { RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor); SnapsToDevicePixels = true; IsHitTestVisible = false; }
+
+    /// <summary>Where the thing is.</summary>
+    public System.Windows.Controls.Dock Points { get => _points; set { if (_points != value) { _points = value; InvalidateMeasure(); InvalidateVisual(); } } }
+    bool Lying => _points is System.Windows.Controls.Dock.Left or System.Windows.Controls.Dock.Right;
+
+    protected override Size MeasureOverride(Size available) => Lying ? new(Length, Thickness) : new(Thickness, Length);
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        var s = Pictures.Get("arrow"); // it points down, and every turn is a quarter clockwise
+        int turns = _points switch { System.Windows.Controls.Dock.Left => 1, System.Windows.Controls.Dock.Top => 2, System.Windows.Controls.Dock.Right => 3, _ => 0 };
+        for (int i = 0; i < turns; i++) s = Pixels.Turn(s);
+        dc.DrawImage(BitmapSource.Create(s.Width, s.Height, 96, 96, PixelFormats.Bgra32, null, s.Data, s.Width * 4), new Rect(0, 0, s.Width * Pixel, s.Height * Pixel));
+    }
 }
 
 /// <summary>An icon of a list, enlarged in whole pixels.</summary>

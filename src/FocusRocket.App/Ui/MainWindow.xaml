@@ -87,14 +87,14 @@
                   <Grid><TextBlock x:Name="NoApps" Text="{ui:T lists.noApps}" Style="{StaticResource SoftText}" VerticalAlignment="Top" Margin="2,0,0,0" />
                   <ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsControl x:Name="AppList" Focusable="False" ItemTemplate="{StaticResource Card}" /></ScrollViewer></Grid></DockPanel></Border>
                 <Border x:Name="SitesPanel" Grid.Column="2" Background="{DynamicResource Raised}" CornerRadius="16" Padding="14,12,14,14"><DockPanel><TextBlock DockPanel.Dock="Top" Text="{ui:T lists.sites}" FontSize="18" FontWeight="ExtraBold" Margin="2,0,0,10" />
-                  <Border DockPanel.Dock="Bottom" Background="{DynamicResource Panel}" CornerRadius="12" Padding="12" Margin="0,8,0,0"><StackPanel><TextBlock x:Name="LinkHint" FontSize="14" Foreground="{StaticResource Soft}" TextWrapping="Wrap" Margin="2,0,0,6" />
+                  <Border x:Name="AddSitePanel" DockPanel.Dock="Bottom" Background="{DynamicResource Panel}" CornerRadius="12" Padding="12" Margin="0,8,0,0"><StackPanel><TextBlock x:Name="LinkHint" FontSize="14" Foreground="{StaticResource Soft}" TextWrapping="Wrap" Margin="2,0,0,6" />
                     <DockPanel><Button x:Name="OpenSite" DockPanel.Dock="Left" Style="{StaticResource Second}" Padding="14,4" Content="{ui:T lists.openSite}" ToolTip="{ui:T lists.openSiteTip}" Margin="0,0,8,0" Click="OnAddOpenSite" /><Grid><TextBox x:Name="LinkBox" TextChanged="OnLinkChanged" AutomationProperties.Name="{ui:T lists.link}" /><TextBlock x:Name="LinkEmpty" Text="{ui:T lists.paste}" Foreground="{StaticResource Soft}" Opacity=".75" VerticalAlignment="Center" Margin="14,0" TextTrimming="CharacterEllipsis" IsHitTestVisible="False" /></Grid></DockPanel>
                     <ScrollViewer x:Name="ChoiceScroll" MaxHeight="172" VerticalScrollBarVisibility="Auto"><ItemsControl x:Name="LinkChoices" Focusable="False"><ItemsControl.ItemTemplate><DataTemplate><Border Background="{DynamicResource Field}" CornerRadius="10" Padding="12,4,5,4" Margin="0,6,0,0"><DockPanel>
                       <Button DockPanel.Dock="Right" Style="{StaticResource Mark}" Background="{StaticResource Block}" Margin="6,0,0,0" Tag="block" Click="OnChoice" ToolTip="{Binding BlockName}" AutomationProperties.Name="{Binding BlockName}"><Path Data="M1,1h2v2h-2z M3,3h2v2h-2z M5,5h2v2h-2z M7,7h2v2h-2z M9,9h2v2h-2z M9,1h2v2h-2z M7,3h2v2h-2z M3,7h2v2h-2z M1,9h2v2h-2z" Fill="{StaticResource Ink}" Width="14" Height="14" Stretch="Uniform" /></Button>
                       <Button DockPanel.Dock="Right" Style="{StaticResource Mark}" Margin="6,0,0,0" Tag="allow" Visibility="{Binding AllowVisible}" Click="OnChoice" ToolTip="{Binding AllowName}" AutomationProperties.Name="{Binding AllowName}"><Path Data="M1,5h2v2h-2z M3,7h2v2h-2z M5,5h2v2h-2z M7,3h2v2h-2z M9,1h2v2h-2z" Fill="{StaticResource Ink}" Width="14" Height="14" Stretch="Uniform" /></Button>
                       <TextBlock Text="{Binding Text}" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text}" /></DockPanel></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer>
                     <TextBlock x:Name="LinkNote" Style="{StaticResource SoftText}" FontSize="14" Margin="2,6,0,0" /><Button x:Name="KeepAsIs" Style="{StaticResource Bare}" Content="{ui:T lists.keepAsIs}" HorizontalAlignment="Left" Padding="4,2" MinHeight="34" Click="OnKeepAsIs" /></StackPanel></Border>
-                  <Grid><TextBlock x:Name="NoSites" Text="{ui:T lists.noSites}" Style="{StaticResource SoftText}" VerticalAlignment="Top" Margin="2,0,0,0" />
+                  <Grid x:Name="SiteArea"><TextBlock x:Name="NoSites" Text="{ui:T lists.noSites}" Style="{StaticResource SoftText}" VerticalAlignment="Top" Margin="2,0,0,0" />
                   <ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsControl x:Name="SiteList" Focusable="False" ItemTemplate="{StaticResource Card}" /></ScrollViewer></Grid></DockPanel></Border>
               </Grid>
             </DockPanel>
@@ -115,13 +115,13 @@
             <StackPanel VerticalAlignment="Center" Margin="0,0,12,0"><TextBlock Text="{Binding Name}" FontWeight="ExtraBold" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Why}" FontSize="14" Style="{StaticResource SoftText}" /></StackPanel></DockPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer></DockPanel></Border>
         <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,20,0,0"><Button x:Name="FlyButton" Style="{StaticResource Primary}" Click="OnFly" AutomationProperties.AutomationId="Fly" /><Button Style="{StaticResource Second}" Content="{ui:T common.cancel}" MinHeight="56" Margin="14,0,0,0" Click="OnCheckCancel" /></StackPanel></Grid></Border>
     </Grid>
-    <!-- The introduction for a new person; the help about Chrome opens over it -->
+    <!-- The introduction for a new person points at things in the pages under it; dialogs open over it -->
     <ui:TourView x:Name="Tour" Visibility="Collapsed" />
     <!-- One dialog for everything else -->
     <Grid x:Name="DialogShade" Background="{DynamicResource Shade}" Visibility="Collapsed">
       <Border Width="600" VerticalAlignment="Center" Padding="30,28,30,34" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource FieldEdge}" BorderThickness="2" CornerRadius="20"><StackPanel>
         <TextBlock x:Name="DialogTitle" Style="{StaticResource Head}" FontSize="34" TextWrapping="Wrap" AutomationProperties.AutomationId="DialogTitle" /><TextBlock x:Name="DialogText" Style="{StaticResource SoftText}" FontSize="17" Margin="0,12,0,0" />
-        <WrapPanel Margin="0,22,0,0"><Button x:Name="DialogYes" AutomationProperties.AutomationId="DialogYes" Style="{StaticResource Primary}" Margin="0,0,14,8" Click="OnDialogYes" /><Button x:Name="DialogNo" AutomationProperties.AutomationId="DialogNo" Style="{StaticResource Second}" MinHeight="56" Margin="0,0,14,8" Click="OnDialogNo" /></WrapPanel></StackPanel></Border>
+        <WrapPanel x:Name="DialogButtons" Margin="0,22,0,0"><Button x:Name="DialogYes" AutomationProperties.AutomationId="DialogYes" Style="{StaticResource Primary}" MinHeight="56" Margin="0,0,14,8" Click="OnDialogYes" /><Button x:Name="DialogNo" AutomationProperties.AutomationId="DialogNo" Style="{StaticResource Second}" MinHeight="56" Margin="0,0,14,8" Click="OnDialogNo" /></WrapPanel></StackPanel></Border>
     </Grid>
   </Grid>
 </Window>

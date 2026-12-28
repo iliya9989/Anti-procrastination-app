@@ -25,7 +25,7 @@ public partial class App(Options options) : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        Loc.Use(Loc.ForSystem()); // until the chosen language is read from the data
+        Loc.Use(Loc.ForNewPerson(AppContext.BaseDirectory)); // until the chosen language is read from the data
         string id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(options.Folder.ToLowerInvariant())))[..12];
         _show = new(false, EventResetMode.AutoReset, "Local\\FocusRocket-show-" + id);
         _single = new(false, "Local\\FocusRocket-" + id);

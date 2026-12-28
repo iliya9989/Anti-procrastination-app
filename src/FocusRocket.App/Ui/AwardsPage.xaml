@@ -4,7 +4,7 @@
       <DockPanel Margin="0,0,0,12"><TextBlock Text="{ui:T award.route}" Style="{StaticResource Head}" FontSize="34" /><TextBlock x:Name="NextText" Style="{StaticResource SoftText}" VerticalAlignment="Bottom" Margin="20,0,0,5" AutomationProperties.AutomationId="NextText" /></DockPanel>
       <Border Background="{DynamicResource Space}" CornerRadius="10" Padding="0,0,0,10"><StackPanel><scene:RouteMapView x:Name="Map" Height="116" /><UniformGrid x:Name="Places" Rows="1" /></StackPanel></Border>
       <TextBlock Text="{ui:T award.meetings}" FontSize="19" FontWeight="ExtraBold" Margin="0,18,0,8" />
-      <UniformGrid x:Name="Meetings" Rows="1" />
+      <UniformGrid x:Name="Meetings" Columns="12" />
       <TextBlock Text="{ui:T award.focus}" FontSize="19" FontWeight="ExtraBold" Margin="0,16,0,8" />
       <UniformGrid x:Name="FocusCards" Rows="1" Margin="-6,0" />
     </StackPanel></ScrollViewer></Border>

@@ -1,6 +1,6 @@
 <UserControl x:Class="FocusRocket.App.Ui.SettingsPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:FocusRocket.App.Ui" PreviewKeyDown="OnAnyKey">
   <UserControl.Resources>
-    <Style x:Key="Line" TargetType="Border"><Setter Property="BorderBrush" Value="{DynamicResource Raised}" /><Setter Property="BorderThickness" Value="0,0,0,2" /><Setter Property="Padding" Value="0,9" /><Setter Property="MinHeight" Value="68" /></Style>
+    <Style x:Key="Line" TargetType="Border"><Setter Property="BorderBrush" Value="{DynamicResource Raised}" /><Setter Property="BorderThickness" Value="0,0,0,2" /><Setter Property="Padding" Value="0,4" /><Setter Property="MinHeight" Value="58" /></Style>
     <Style x:Key="What" TargetType="TextBlock"><Setter Property="FontWeight" Value="ExtraBold" /><Setter Property="FontSize" Value="17" /></Style>
   </UserControl.Resources>
   <Border Margin="28,16,28,28" Padding="22,18,10,14" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Edge}" BorderThickness="2" CornerRadius="18">
@@ -8,8 +8,12 @@
       <DockPanel Margin="0,0,0,2"><TextBlock x:Name="Version" DockPanel.Dock="Right" Style="{StaticResource SoftText}" FontSize="15" VerticalAlignment="Bottom" Margin="0,0,0,5" AutomationProperties.AutomationId="Version" /><TextBlock Text="{ui:T nav.settings}" Style="{StaticResource Head}" FontSize="34" /></DockPanel>
 
       <Border Style="{StaticResource Line}"><DockPanel LastChildFill="True">
-        <Border DockPanel.Dock="Right" Background="{DynamicResource Field}" CornerRadius="12" Padding="3" VerticalAlignment="Center"><StackPanel x:Name="LanguageList" Orientation="Horizontal" /></Border>
+        <ui:LanguageBox x:Name="Languages" DockPanel.Dock="Right" Width="230" VerticalAlignment="Center" />
         <StackPanel VerticalAlignment="Center"><TextBlock Text="{ui:T set.language}" Style="{StaticResource What}" /><TextBlock Text="{ui:T set.languageNote}" Style="{StaticResource SoftText}" /></StackPanel></DockPanel></Border>
+
+      <Border x:Name="ChromeLine" Style="{StaticResource Line}"><DockPanel>
+        <Button x:Name="ChromeButton" DockPanel.Dock="Right" Style="{StaticResource Second}" Content="{ui:T check.how}" VerticalAlignment="Center" Margin="12,0,0,0" Click="OnChrome" />
+        <StackPanel VerticalAlignment="Center"><TextBlock Text="{ui:T help.title}" Style="{StaticResource What}" /><TextBlock x:Name="ChromeNote" Style="{StaticResource SoftText}" AutomationProperties.AutomationId="ChromeNote" /></StackPanel></DockPanel></Border>
 
       <Border Style="{StaticResource Line}"><DockPanel>
         <CheckBox x:Name="SoundOn" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnSound" AutomationProperties.Name="{ui:T set.sound}" />
@@ -35,7 +39,11 @@
         <Button x:Name="ClearJournal" DockPanel.Dock="Right" Style="{StaticResource Remove}" Content="{ui:T set.clear}" VerticalAlignment="Center" Margin="12,0,0,0" Click="OnClear" />
         <StackPanel VerticalAlignment="Center"><TextBlock Text="{ui:T set.journal}" Style="{StaticResource What}" /><TextBlock x:Name="JournalNote" Style="{StaticResource SoftText}" AutomationProperties.AutomationId="JournalNote" /></StackPanel></DockPanel></Border>
 
-      <DockPanel Margin="0,12,0,4"><Button DockPanel.Dock="Right" Style="{StaticResource Second}" Content="{ui:T set.again}" VerticalAlignment="Center" Click="OnTour" />
-        <StackPanel VerticalAlignment="Center"><TextBlock Text="{ui:T set.tour}" Style="{StaticResource What}" /><TextBlock Text="{ui:T set.tourNote}" Style="{StaticResource SoftText}" /></StackPanel></DockPanel>
+      <Border Style="{StaticResource Line}"><DockPanel><Button DockPanel.Dock="Right" Style="{StaticResource Second}" Content="{ui:T set.again}" VerticalAlignment="Center" Click="OnTour" />
+        <StackPanel VerticalAlignment="Center"><TextBlock Text="{ui:T set.tour}" Style="{StaticResource What}" /><TextBlock Text="{ui:T set.tourNote}" Style="{StaticResource SoftText}" /></StackPanel></DockPanel></Border>
+
+      <!-- The most dangerous thing is the last one -->
+      <DockPanel Margin="0,6,0,2"><Button x:Name="ResetProgress" DockPanel.Dock="Right" Style="{StaticResource Remove}" Content="{ui:T set.reset}" VerticalAlignment="Center" Margin="12,0,0,0" Click="OnReset" />
+        <StackPanel VerticalAlignment="Center"><TextBlock Text="{ui:T set.progress}" Style="{StaticResource What}" /><TextBlock x:Name="ProgressNote" Style="{StaticResource SoftText}" AutomationProperties.AutomationId="ProgressNote" /></StackPanel></DockPanel>
     </StackPanel></ScrollViewer></Border>
 </UserControl>

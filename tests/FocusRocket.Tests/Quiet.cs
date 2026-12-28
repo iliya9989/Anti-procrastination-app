@@ -32,7 +32,7 @@ static class Quiet
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string? name, string title);
     [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
-    [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr h, uint message, IntPtr w, ref Message l);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr h, uint message, IntPtr w, ref Message l, uint flags, uint ms, out IntPtr answer);
 
     /// <summary>The usual way of pressing waits two seconds for the keyboard, and on a desktop nobody sees it never comes. There the program is asked to press by itself.</summary>
     /// <returns>False when the usual way is the right one.</returns>
@@ -51,7 +51,7 @@ static class Quiet
     static int Tell(IntPtr door, int number, string what)
     {
         IntPtr text = Marshal.StringToHGlobalUni(what);
-        try { var m = new Message { Number = number, Size = what.Length * 2, Text = text }; return (int)SendMessageW(door, 0x4A, 0, ref m); } finally { Marshal.FreeHGlobal(text); }
+        try { var m = new Message { Number = number, Size = what.Length * 2, Text = text }; return SendMessageTimeoutW(door, 0x4A, 0, ref m, 0, 20000, out var answer) != 0 ? (int)answer : throw new TimeoutException("the program does not answer: " + what); } finally { Marshal.FreeHGlobal(text); }
     }
 
     /// <summary>The person touches the keyboard. Aside only the program hears it, otherwise it is a real key, one that no keyboard has.</summary>

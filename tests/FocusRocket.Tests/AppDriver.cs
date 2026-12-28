@@ -82,6 +82,15 @@ sealed class AppDriver : IDisposable
         static AutomationElement? Pressable(AutomationElement? e) { for (int i = 0; e is not null && i < 4; i++) { if (CanPress(e)) return e; e = TreeWalker.ControlViewWalker.GetParent(e); } return null; }
     }
 
+    /// <summary>Opens a list that drops down and takes one line of it.</summary>
+    public void Choose(string list, string line)
+    {
+        var e = Open(list);
+        Press(Wait(() => FindAll(new AndCondition(ByName(line), new PropertyCondition(AutomationElement.IsSelectionItemPatternAvailableProperty, true))).FirstOrDefault(), "a line of the list: " + line)); try { if (!Quiet.Do(e, "close")) ((ExpandCollapsePattern)e.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Collapse(); } catch (ElementNotAvailableException) { } // the choice may have taken the list away
+    }
+
+    public AutomationElement Open(string list) { var e = Wait(() => Find(ById(list)), list); if (!Quiet.Do(e, "open")) ((ExpandCollapsePattern)e.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand(); return e; }
+
     /// <summary>Without taking the keyboard.</summary>
     public void SetValue(string name, string text) { var e = Wait(() => Find(new OrCondition(ById(name), ByName(name))), name); if (!Quiet.Do(e, "value " + text)) ((ValuePattern)e.GetCurrentPattern(ValuePattern.Pattern)).SetValue(text); }
     public void Type(string name, string text) { var e = Wait(() => Find(new OrCondition(ById(name), ByName(name))), name); if (!Quiet.Do(e, "focus")) e.SetFocus(); Thread.Sleep(80); if (!Quiet.Do(e, "value " + text)) ((ValuePattern)e.GetCurrentPattern(ValuePattern.Pattern)).SetValue(text); }

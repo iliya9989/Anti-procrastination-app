@@ -25,7 +25,7 @@ public class PagesTests
         var t = Texts(h); Assert.Contains("Следующая точка: Луна. Осталось 1 ч 50 мин учёбы.", t); string today = Core.Texts.Day(DateTimeOffset.Now); Assert.Equal(2, t.Count(x => x == today)); Assert.Contains("ещё 1 ч 50 мин", t); Assert.Contains("Спутники связи", t); Assert.DoesNotContain("Комета", t); Assert.Equal(3, t.Count(x => x == "Получена " + today)); Assert.Equal(1, t.Count(x => x == "Пока нет")); // the first flight, a clean one and a comeback, but not five in a row
     }, s => { Fly(s, 0, 1, false); Fly(s, 100); });
 
-    [Fact] public void A_new_person_sees_the_whole_route_as_question_marks() => On("awards", h => { var t = Texts(h); Assert.Contains("Следующая точка: Край космоса. Осталось 25 мин учёбы.", t); Assert.Equal(4, t.Count(x => x == "Пока нет")); Assert.All(Route.Meetings, m => Assert.DoesNotContain(m.Name, t)); Assert.Equal(13, Hidden.All(h.Root).OfType<SignView>().Count(v => !v.Open)); });
+    [Fact] public void A_new_person_sees_the_whole_route_as_question_marks() => On("awards", h => { var t = Texts(h); Assert.Contains("Следующая точка: Край космоса. Осталось 25 мин учёбы.", t); Assert.Equal(4, t.Count(x => x == "Пока нет")); Assert.All(Route.Meetings, m => Assert.DoesNotContain(m.Name, t)); Assert.Equal(34, Hidden.All(h.Root).OfType<SignView>().Count(v => !v.Open)); });
 
     [Fact] public void Statistics_of_this_week_the_last_one_and_all_the_time() => On("stats", h =>
     {
@@ -37,7 +37,15 @@ public class PagesTests
     [Fact] public void After_a_quiet_week_the_page_opens_where_the_study_was() => On("stats", h => { Assert.Contains("Прошлая неделя", Texts(h)); h.Click("Неделей позже"); Assert.Contains("На этой неделе полётов не было.", Texts(h)); }, s => Fly(s, 30, 7));
     [Fact] public void Statistics_without_flights_explain_themselves() => On("stats", h => { Assert.Contains(Loc.T("stats.none"), h.Texts); h.Click("Всё время"); Assert.Contains(Loc.T("stats.none"), h.Texts); });
 
-    [Fact] public void Language_changes_at_once_and_is_remembered() => On("settings", h => { h.Click("English"); Assert.Contains("Settings", h.Texts); Assert.Contains("Animations", h.Texts); Assert.Equal("en", h.Store.Setting("language")); h.Click("Lists"); Assert.Contains("Allow lists", h.Texts); h.Click("Settings"); h.Click("Русский"); Assert.Contains("Анимации", h.Texts); });
+    [Fact] public void Language_changes_at_once_and_is_remembered() => On("settings", h => { h.Speak("English"); Assert.Contains("Settings", h.Texts); Assert.Contains("Animations", h.Texts); Assert.Equal("en", h.Store.Setting("language")); h.Click("Lists"); Assert.Contains("Allow lists", h.Texts); h.Click("Settings"); h.Speak("Русский"); Assert.Contains("Анимации", h.Texts); });
+
+    /// <summary>The help stays open until the extension answers. When it has answered long ago, the help is opened on purpose and nothing closes it.</summary>
+    [Fact] public void The_help_about_Chrome_closes_by_itself_only_once() => On("settings", h =>
+    {
+        var page = h.Named<SettingsPage>("SettingsPage"); bool Help() => h.Named<UIElement>("DialogShade").Visibility == Visibility.Visible; Assert.Contains("Не на связи. Без него Chrome в полёте под запретом", Texts(h)); h.Click("Как поставить"); page.Look(); Assert.True(Help());
+        using var chrome = new System.Net.WebSockets.ClientWebSocket(); chrome.Options.SetRequestHeader("Origin", "chrome-extension://" + ChromeLink.ExtensionId); var link = Task.Run(() => chrome.ConnectAsync(new Uri($"ws://127.0.0.1:{h.Controller.Chrome.Port}/chrome"), default)); h.Until(() => h.Controller.Chrome.Connected, "the extension is connected"); page.Look(); h.Layout(); Assert.False(Help()); Assert.Contains("На связи", Texts(h));
+        h.Click("Как поставить"); page.Look(); Assert.True(Help()); Press(h, "DialogNo"); Assert.False(Help()); link.Wait(1000); chrome.Abort();
+    });
 
     [Fact] public void Sound_and_motion_are_switched_and_remembered() => On("settings", h =>
     {
@@ -64,16 +72,42 @@ public class PagesTests
 
     static bool Shown(Hidden h) => h.Named<UIElement>("Tour").Visibility == Visibility.Visible;
 
-    /// <summary>Check 68: a new person learns what allow lists, the tree of rules and the stop list are.</summary>
-    [Fact] public void A_new_person_is_told_everything_once() => Hidden.Run(h =>
+    /// <summary>Where a part of the window is, in the coordinates of the introduction.</summary>
+    static Rect Place(Hidden h, FrameworkElement e) => e.TransformToVisual(h.Named<UIElement>("Tour")).TransformBounds(new(0, 0, e.ActualWidth, e.ActualHeight));
+    static T Tour<T>(Hidden h, string name) where T : class => h.Inside<T>("Tour", name);
+    static string Page(Hidden h) => new[] { "HomePage", "ListsPage", "SettingsPage", "AwardsPage", "StatsPage" }.Single(p => h.Named<UIElement>(p).Visibility == Visibility.Visible);
+
+    /// <summary>Check 68: the person is taken to every page, the arrow points at the real thing, and nothing covers it.</summary>
+    [Fact] public void A_new_person_is_led_through_the_program_once() => Hidden.Run(h =>
     {
-        Assert.True(Shown(h)); var told = new List<string>(); for (int i = 0; i < 6; i++) { told.AddRange(Texts(h)); Assert.Equal(i > 0, h.Buttons.Contains("Назад")); if (i < 5) h.Click("Дальше"); }
-        Assert.All(new[] { "Белые списки", "Решает самое узкое правило", "Стоп-список", "Расширение для Chrome", "Пока не на связи", "Первые два полёта пробные: лишнее окно их не сорвёт." }, t => Assert.Contains(t, told)); h.Click("Назад"); Assert.Contains("Расширение для Chrome", Texts(h)); h.Click("Как поставить"); Assert.Contains("Скопировать путь", h.Buttons); h.Named<Button>("DialogNo").RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        h.Click("Дальше"); h.Click("Заполнить первый список"); Assert.False(Shown(h)); Assert.True(h.Named<RadioButton>("NavLists").IsChecked); Assert.Equal("done", h.Store.Setting("tour")); h.Again(); h.Layout(); Assert.False(Shown(h));
-        h.Store.AddRule(1, new(RuleKind.Site, "wikipedia.org", "wikipedia.org")); h.Click("Настройки"); h.Click("Показать ещё раз"); Assert.True(Shown(h)); for (int i = 0; i < 5; i++) h.Click("Дальше"); Assert.DoesNotContain("Потом", h.Buttons); h.Click("Понятно"); Assert.False(Shown(h)); Assert.True(h.Named<RadioButton>("NavSettings").IsChecked); // there is something in the list already
+        var told = new List<string>(); var seen = new List<(string Step, string Page)>(); Assert.True(Shown(h));
+        for (int i = 0; i < TourView.Steps.Length; i++)
+        {
+            string step = TourView.Steps[i]; Assert.Equal(Loc.T("tour." + step), Tour<TextBlock>(h, "TitleText").Text); told.AddRange(Texts(h)); seen.Add((step, Page(h))); Assert.Equal(i > 0, h.Buttons.Contains("Назад")); Assert.Equal(step == "hello", Tour<UIElement>(h, "Languages").Visibility == Visibility.Visible);
+            var card = Place(h, Tour<Border>(h, "Card")); Assert.True(new Rect(0, 0, h.Width, h.Height).Contains(card), $"{step}: the card is outside, {card}"); bool alone = step is "hello" or "flight"; Assert.Equal(alone, Tour<UIElement>(h, "Arrow").Visibility != Visibility.Visible);
+            if (!alone)
+            {
+                FrameworkElement[] things = step switch { "lists" => [h.Named<FrameworkElement>("NavLists")], "apps" => [h.Named<FrameworkElement>("AddAppPanel")], "sites" => [h.Named<FrameworkElement>("AddSitePanel")], "tree" => [h.Named<FrameworkElement>("SiteArea")], "stop" => [h.Named<StackPanel>("TabPanel").Children.OfType<RadioButton>().Single(t => t.Tag is null)], "chrome" => [h.Inside<FrameworkElement>("SettingsPage", "ChromeLine")], "awards" => [h.Named<FrameworkElement>("NavAwards"), h.Named<FrameworkElement>("NavStats")], _ => [h.Named<FrameworkElement>("Dock")] };
+                var cover = Tour<System.Windows.Shapes.Path>(h, "Cover").Data; var arrow = Place(h, Tour<FrameworkElement>(h, "Arrow"));
+                foreach (var thing in things) { var r = Place(h, thing); Assert.False(cover.FillContains(new Point(r.X + r.Width / 2, r.Y + r.Height / 2)), $"{step}: the thing is covered"); Assert.False(card.IntersectsWith(r), $"{step}: the card {card} is over the thing {r}"); Assert.False(arrow.IntersectsWith(r), $"{step}: the arrow is over the thing"); }
+                Assert.False(arrow.IntersectsWith(card), $"{step}: the arrow is over the card"); Assert.True(cover.FillContains(new Point(card.X + 5, card.Y + 5)), step); var ring = Place(h, Tour<FrameworkElement>(h, "Ring")); ring.Inflate(80, 80); Assert.True(ring.IntersectsWith(arrow), $"{step}: the arrow is far away");
+            }
+            if (i < TourView.Steps.Length - 1) h.Click("Дальше");
+        }
+        Assert.Equal([("hello", "HomePage"), ("lists", "HomePage"), ("apps", "ListsPage"), ("sites", "ListsPage"), ("tree", "ListsPage"), ("stop", "ListsPage"), ("chrome", "SettingsPage"), ("awards", "HomePage"), ("flight", "HomePage"), ("start", "HomePage")], seen);
+        Assert.All(new[] { "Начнём со списков", "Зелёное можно, красное нельзя", "Стоп-список", "Расширение для Chrome", "Первые два полёта пробные: лишнее окно их не сорвёт." }, t => Assert.Contains(t, told)); Assert.DoesNotContain("Пропустить", h.Buttons);
+        for (int i = 0; i < 4; i++) h.Click("Назад"); Assert.Equal("Стоп-список", h.Named<TextBlock>("FixedName").Text); h.Click("Назад"); Assert.NotEqual("", h.Named<TextBox>("NameBox").Text); Assert.Equal("", h.Named<TextBlock>("FixedName").Text); /* back from the stop list to the list of the person */ for (int i = 0; i < 5; i++) h.Click("Дальше");
+        h.Click("Понятно"); Assert.False(Shown(h)); Assert.Equal("HomePage", Page(h)); Assert.Equal("done", h.Store.Setting("tour")); h.Again(); h.Layout(); Assert.False(Shown(h)); h.Click("Настройки"); h.Click("Показать ещё раз"); Assert.True(Shown(h)); Assert.Contains("Добро пожаловать на борт", h.Texts);
     }, s => s.SetSetting("tour", "new"));
 
-    [Fact] public void It_can_be_skipped_and_read_in_another_language() => Hidden.Run(h => { h.Click("English"); Assert.Contains("Welcome aboard", h.Texts); Assert.Equal("en", h.Store.Setting("language")); h.Click("Next"); h.Click("Skip"); Assert.False(Shown(h)); Assert.True(h.Named<RadioButton>("NavFlight").IsChecked); }, s => s.SetSetting("tour", "new"));
+    /// <summary>What the arrow points at works at once: the tab opens the lists, a program can be added, and «Старт» starts.</summary>
+    [Fact] public void The_person_can_press_what_the_arrow_points_at() => Hidden.Run(h =>
+    {
+        string Title() => Tour<TextBlock>(h, "TitleText").Text; h.Click("Дальше"); h.Click("Списки"); Assert.Equal("Добавь программы", Title()); Assert.Equal("ListsPage", Page(h)); h.Click("Дальше"); h.Type("LinkBox", "wikipedia.org"); h.Click("Разрешить Весь сайт wikipedia.org"); Assert.Single(h.Store.Rules(1)); Assert.Equal("Добавь сайты", Title()); var card = Place(h, Tour<Border>(h, "Card")); Assert.False(card.IntersectsWith(Place(h, h.Named<FrameworkElement>("AddSitePanel"))));
+        h.Click("Дальше"); h.Click("Дальше"); h.Click("Дальше"); h.Click("Как поставить"); Assert.Contains("Скопировать путь", h.Buttons); Press(h, "DialogNo"); Assert.Equal("Расширение для Chrome", Title()); Assert.Contains("Не на связи. Без него Chrome в полёте под запретом", Texts(h)); for (int i = 0; i < 3; i++) h.Click("Дальше"); Assert.Equal("Можно лететь", Title()); h.Click("Старт"); Assert.False(Shown(h)); Assert.Equal("done", h.Store.Setting("tour"));
+    }, s => s.SetSetting("tour", "new"));
+
+    [Fact] public void It_can_be_skipped_and_read_in_another_language() => Hidden.Run(h => { h.Speak("English"); Assert.Contains("Welcome aboard", h.Texts); Assert.Equal("en", h.Store.Setting("language")); h.Click("Next"); h.Click("Next"); Assert.Contains("Add apps", h.Texts); h.Click("Skip"); Assert.False(Shown(h)); Assert.Equal(("ListsPage", "done"), (Page(h), h.Store.Setting("tour"))); }, s => s.SetSetting("tour", "new"));
     [Fact] public void Those_who_have_flown_are_not_taught() => Hidden.Run(h => Assert.False(Shown(h)), s => { s.SetSetting("tour", "new"); Fly(s, 10); });
 
     [Fact] public void The_journal_is_cleared_after_a_question() => On("settings", h =>
@@ -87,6 +121,19 @@ public class PagesTests
         p.Offer(copy); h.Layout(); h.Click("Взять из копии"); Assert.Equal((30.0, 1), (h.Store.Points(), h.Store.Subjects().Count)); h.Click("Полёт"); Assert.Contains("На пути к МКС", h.Texts); File.WriteAllText(copy, "hello"); p.Offer(copy); h.Layout(); Assert.Contains("Этот файл не подходит", h.Texts); Assert.DoesNotContain("Отмена", h.Buttons); h.Click("Закрыть");
     }, s => Fly(s, 30));
 
+    static void Press(Hidden h, string button) { h.Named<Button>(button).RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); h.Layout(); }
+
+    /// <summary>The person is asked twice, and nothing happens before the second yes. The buttons change places, so a double click cannot answer both questions.</summary>
+    [Fact] public void Progress_is_reset_only_after_two_questions() => On("settings", h =>
+    {
+        var row = h.Named<WrapPanel>("DialogButtons").Children; Assert.Contains("2 полёта, очков 250", Texts(h)); h.Click("Сбросить…"); Assert.Contains("Сбросить прогресс?", h.Texts); Assert.Same(h.Named<Button>("DialogYes"), row[0]); Press(h, "DialogNo"); Assert.Equal(250, h.Store.Points());
+        h.Click("Сбросить…"); Press(h, "DialogYes"); Assert.Contains("Точно начать с нуля?", h.Texts); Assert.Contains(Texts(h), t => t.StartsWith("Пропадёт: 2 полёта, очков 250.")); Assert.Same(h.Named<Button>("DialogNo"), row[0]); Assert.Equal(250, h.Store.Points()); Press(h, "DialogNo"); Assert.Equal((250.0, Visibility.Collapsed), (h.Store.Points(), h.Named<UIElement>("DialogShade").Visibility));
+        h.Click("Сбросить…"); Press(h, "DialogYes"); Press(h, "DialogYes"); Assert.Equal(0, h.Store.Points()); Assert.Contains("Полётов ещё не было", h.Texts); Assert.DoesNotContain("Сбросить…", h.Buttons); h.Click("Полёт"); Assert.Contains("На пути к краю космоса", h.Texts); Assert.Equal(0, Skin.Leg); h.Click("Статистика"); Assert.Contains(Loc.T("stats.none"), h.Texts);
+        h.Click("Списки"); h.Click("Удалить"); Assert.Same(h.Named<Button>("DialogYes"), row[0]); Assert.Same(h.Window.FindResource("Primary"), h.Named<Button>("DialogYes").Style); // other questions look as before
+    }, s => { s.AddSubject("Fyzika", "comet"); Fly(s, 50); Fly(s, 200); });
+
+    [Fact] public void Trouble_with_the_copy_keeps_the_progress() => On("settings", h => { Directory.Delete(h.Store.Copies, true); File.WriteAllText(h.Store.Copies, ""); h.Click("Сбросить…"); Press(h, "DialogYes"); Press(h, "DialogYes"); Assert.Contains("Прогресс не сброшен", h.Texts); h.Click("Закрыть"); Assert.Equal(50, h.Store.Points()); }, s => Fly(s, 50));
+
     [Fact] public void The_result_shows_what_is_new() => Hidden.Run(h =>
     {
         var r = new FlightResult(true, null, "", 50, 50, 40, 90, [], 1, false) { Awards = ["iss", "clean"] }; void Show(FlightResult x) { h.Invoke("Show", h.Named<UIElement>("ResultPage")); h.Invoke("FillResult", x); h.Layout(); } Show(r); var t = Texts(h); Assert.Contains("Новые ачивки", t); Assert.Contains("МКС", t); Assert.Contains("Чистый полёт", t); Assert.Contains(t, x => x.StartsWith("На высоте 36 тысяч километров"));
@@ -94,7 +141,15 @@ public class PagesTests
         h.Click("Статистика"); Assert.True(h.Named<RadioButton>("NavStats").IsChecked);
     });
 
-    [Fact] public void Colours_of_the_window_follow_the_route() { try { Hidden.Run(h => { Assert.Equal(3, Skin.Leg); Assert.Equal(System.Windows.Media.Color.FromRgb(0x0B, 0x18, 0x22), ((System.Windows.Media.SolidColorBrush)h.Window.FindResource("Panel")).Color); Assert.Contains("Юпитер", h.Texts); Assert.Contains("630 млн км", Texts(h)); Assert.Equal(3, h.Named<Canvas>("Hints").Children.Count); }, s => Fly(s, 1500)); } finally { Hidden.Run(h => Assert.Equal(0, Skin.Leg)); } }
+    [Fact] public void Colours_of_the_window_follow_the_route() { try { Hidden.Run(h => { Assert.Equal(3, Skin.Leg); Assert.Equal(System.Windows.Media.Color.FromRgb(0x0B, 0x18, 0x22), ((System.Windows.Media.SolidColorBrush)h.Window.FindResource("Panel")).Color); Assert.Contains("Юпитер", h.Texts); Assert.Contains("630 млн км", Texts(h)); Assert.Equal(7, h.Named<Canvas>("Hints").Children.OfType<Border>().Count(b => b.Tag is Mark)); }, s => Fly(s, 1500)); } finally { Hidden.Run(h => Assert.Equal(0, Skin.Leg)); } }
 
-    [Fact] public void Circles_on_the_path_tell_what_they_are() => Hidden.Run(h => { var tips = h.Named<Canvas>("Hints").Children.OfType<Border>().Select(b => Plain((string)b.ToolTip)).ToList(); Assert.Equal(["Край космоса\n100 км от Земли", "Неизвестная точка\nЕщё 30 мин учёбы", "Неизвестная точка\nЕщё 44 мин учёбы"], tips); }, s => Fly(s, 30));
+    static List<string> Tips(Hidden h, bool circles) => [.. h.Named<Canvas>("Hints").Children.OfType<Border>().Where(b => b.Tag is Mark == circles).Select(b => Plain((string)b.ToolTip))];
+    [Fact] public void Circles_on_the_path_tell_what_they_are() => Hidden.Run(h => Assert.Equal(["Край космоса\n100 км от Земли", "Неизвестная точка\nЕщё 30 мин учёбы", "Неизвестная точка\nЕщё 44 мин учёбы"], Tips(h, true).Take(3)), s => Fly(s, 30));
+
+    /// <summary>What was earned stands on the main screen, and the mouse finds out what it is. After a flight the new things sparkle.</summary>
+    [Fact] public void Things_of_the_scene_follow_the_achievements() => Hidden.Run(h =>
+    {
+        Assert.Equal(["Первый полёт\nПервый полёт, который дошёл до конца", "Чистый полёт\nПолёт без единого предупреждения"], Tips(h, false).Order()); var space = h.Named<PanoramaView>("Space"); Assert.Equal(["clean", "first", "space"], space.Earned.Order());
+        Fly(h.Store, 90); h.Invoke("ShowHome"); h.Layout(); var tips = Tips(h, false); Assert.Contains(tips, t => t.StartsWith("МКС")); Assert.Contains(tips, t => t.StartsWith("Телескоп «Чандра»\nОн видит")); Assert.DoesNotContain(tips, t => t.StartsWith("Черепахи")); h.Controller.ResetProgress(); h.Invoke("OnDataReplaced"); h.Click("Полёт"); Assert.Empty(Tips(h, false)); Assert.Empty(space.Earned);
+    }, s => Fly(s, 30));
 }

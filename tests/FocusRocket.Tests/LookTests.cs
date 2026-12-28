@@ -32,6 +32,18 @@ public class LookTests
         }
     }
 
+    /// <summary>Every scene with everything that can be earned, in the usual window, in the smallest and in a large one.</summary>
+    [Fact] public void Things_on_the_way()
+    {
+        var all = Things.All.Select(x => x.Key).ToHashSet(); var t = Stopwatch.StartNew(); double make = 0, draw = 0;
+        for (int leg = 0; leg < Legs.Count; leg++) foreach (var (size, w, h) in new[] { ("usual", 304, 191), ("small", 270, 146), ("large", 640, 350) })
+        {
+            t.Restart(); var p = new Panorama(w, h, leg); double made = t.Elapsed.TotalMilliseconds; double points = Route.Stops.First(s => s.Key == Legs.Goal(leg).Key).Points - 30; p.Draw(2.9, .6, .7, 0, Legs.Marks(leg, points), all); t.Restart(); for (int i = 0; i < 20; i++) p.Draw(3 + i / 12.0, .6, .7, 0, Legs.Marks(leg, points), all); if (size == "usual") { make = Math.Max(make, made); draw = Math.Max(draw, t.Elapsed.TotalMilliseconds / 20); }
+            Save(p.Draw(3, .6, .7, 0, Legs.Marks(leg, points), all), size == "large" ? 2 : 4, $"things-{size}-{leg}"); if (size == "usual") Save(p.Draw(31, .3, .4, 0, Legs.Marks(leg, points), all, leg == 0 ? new HashSet<string> { "turtles", "iss" } : null), 4, $"things-later-{leg}");
+        }
+        Tell("things", $"the slowest scene is made in {make:0} ms and drawn in {draw:0.0} ms");
+    }
+
     /// <summary>The picture of the installer: setup/banner.png is this file.</summary>
     [Fact] public void Banner()
     {
@@ -70,6 +82,7 @@ public class LookTests
 
     [Fact] public void Russian_screens() => Walk("ru");
     [Fact] public void English_screens() => Walk("en");
+    [Fact] public void Czech_screens() => Walk("cs");
 
     /// <summary>The main window on every leg of the route: the scene, the colours of the window and the checkpoints.</summary>
     [Theory] [InlineData(40)] [InlineData(153)] [InlineData(450)] [InlineData(1000)] [InlineData(1500)] [InlineData(2600)] [InlineData(7000)] public void Home_on_the_way(double points)
@@ -90,18 +103,18 @@ public class LookTests
     }
 
     /// <summary>Every page of the main window with data in it, in both languages.</summary>
-    [Theory] [InlineData("ru", 6)] [InlineData("en", 40)] public void Pages(string code, int flights)
+    [Theory] [InlineData("ru", 6)] [InlineData("en", 40)] [InlineData("cs", 4)] public void Pages(string code, int flights)
     {
         Native.SetThreadDpiAwarenessContext(-4); var l = new Language(code); using var a = new AppDriver(code, s => { Fill(s); s.AddSubject("Fyzika", "comet"); Fly(s, flights, 45); }); a.Text("WayTitle", 20); Thread.Sleep(1200);
         foreach (string page in new[] { "awards", "stats", "settings" }) { a.Click(l.T("nav." + page)); Thread.Sleep(500); AppDriver.Shot("Focus Rocket", $"{code}-{page}"); }
-        a.Click(l.T("nav.stats")); a.Click(l.T("stats.all")); Thread.Sleep(400); AppDriver.Shot("Focus Rocket", $"{code}-stats-all");
+        a.Open("Languages"); Thread.Sleep(400); AppDriver.ShotPopup("English", $"{code}-languages"); a.Click(l.T("nav.stats")); a.Click(l.T("stats.all")); Thread.Sleep(400); AppDriver.Shot("Focus Rocket", $"{code}-stats-all");
     }
 
     /// <summary>Every step of the introduction.</summary>
-    [Theory] [InlineData("ru")] [InlineData("en")] public void Tour(string code)
+    [Theory] [InlineData("ru")] [InlineData("en")] [InlineData("cs")] public void Tour(string code)
     {
         Native.SetThreadDpiAwarenessContext(-4); using var a = new AppDriver(code, s => s.SetSetting("tour", "new")); a.Text("TourTitle", 20); Thread.Sleep(900);
-        for (int i = 0; i < 6; i++) { AppDriver.Shot("Focus Rocket", $"{code}-tour-{i}"); if (i < 5) a.Click("TourNext"); Thread.Sleep(350); }
+        for (int i = 0; i < App.Ui.TourView.Steps.Length; i++) { AppDriver.Shot("Focus Rocket", $"{code}-tour-{i}"); a.Click("TourNext"); Thread.Sleep(350); }
     }
 
     /// <summary>Tries the upgrade on a copy of real data: FOCUS_ROCKET_DB=folder. The original is only read, and only numbers are written down.</summary>
@@ -134,7 +147,7 @@ public class LookTests
     [Fact] public void Published_build_opens_and_closes()
     {
         Native.SetThreadDpiAwarenessContext(-4); using var a = new AppDriver(1, 4); var t = Stopwatch.StartNew(); Assert.Equal("На пути к краю космоса", a.Text("WayTitle", 20)); double open = t.Elapsed.TotalSeconds; Thread.Sleep(1500); AppDriver.Shot("Focus Rocket", "published");
-        Assert.Equal(8, Directory.GetFiles(Path.Combine(a.Data, "extension"), "*", SearchOption.AllDirectories).Length); Assert.False(File.Exists(Path.Combine(a.Data, "errors.log")));
+        Assert.Equal(9, Directory.GetFiles(Path.Combine(a.Data, "extension"), "*", SearchOption.AllDirectories).Length); Assert.False(File.Exists(Path.Combine(a.Data, "errors.log")));
         AppDriver.CloseWindow("Focus Rocket"); AppDriver.Until(() => AppDriver.Running().Count == 0, "the program has left"); Tell("published", $"opened in {open:0.0} s");
     }
 
@@ -150,7 +163,8 @@ public class LookTests
 
     [Fact] public void Load_during_a_flight()
     {
-        using var a = new AppDriver(1, 4); a.Text("WayTitle", 20); Thread.Sleep(3000); string home = Measure(8);
+        // A scene with everything that can be earned on it: the most work there is
+        using var a = new AppDriver(1, s => { for (int i = 0; i < 6; i++) s.Finish(new FlightData { Planned = TimeSpan.FromMinutes(34), Studied = TimeSpan.FromMinutes(34), State = i == 0 ? FlightState.Broken : FlightState.Arrived, StartedAt = DateTimeOffset.Now.AddDays(i - 9) }, 34); }, 4); a.Text("WayTitle", 20); Thread.Sleep(3000); string home = Measure(8);
         a.Click("Старт"); a.Text("CheckList"); a.Click("Лететь"); a.Text("Time"); Thread.Sleep(3000); Tell("load", $"home   {home}\nflight {Measure(12)}");
         static string Measure(int seconds)
         {

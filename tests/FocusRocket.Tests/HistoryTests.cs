@@ -102,6 +102,19 @@ public sealed class HistoryTests : IDisposable
         using var s = New(); Assert.Null(s.Look(Path.Combine(_dir, "focus-rocket.db"))); /* it is not a copy, the program works with it now */ string f = Path.Combine(_dir, "x.db"); Assert.Null(s.Look(f)); File.WriteAllText(f, "hello"); Assert.Null(s.Look(f)); File.Delete(f); Sql("CREATE TABLE a(b)", f); Assert.Null(s.Look(f)); File.Copy(Directory.GetFiles(s.Copies).Single(), f, true); Assert.NotNull(s.Look(f)); File.SetAttributes(f, FileAttributes.ReadOnly); Assert.NotNull(s.Look(f)); File.SetAttributes(f, FileAttributes.Normal); Sql("PRAGMA user_version = 99", f); Assert.Null(s.Look(f));
     }
 
+    /// <summary>Lists and settings stay, everything the flights have brought is gone, and there is a copy to come back to.</summary>
+    [Fact] public void Progress_can_start_from_scratch()
+    {
+        using var s = New(); for (int i = 0; i < 4; i++) Fly(s, 60); Fly(s, 40, false); s.AddSubject("Fyzika", "comet"); s.AddRule(1, new(RuleKind.Site, "wikipedia.org", "wikipedia.org")); s.AddViolation(Guid.NewGuid(), "Telegram", DateTimeOffset.Now, 3, "cleared"); s.SetSetting("volume", "35"); s.SetSetting("tour", "done"); var before = s.Contents(); s.ResetProgress();
+        Assert.Equal(new Contents(2, 0, 0), s.Contents()); Assert.Empty(s.Awards()); Assert.Equal(0, s.JournalLines()); Assert.Null(s.FirstDay()); Assert.Single(s.Rules(1)); Assert.Equal(("35", "done"), (s.Setting("volume"), s.Setting("tour"))); Assert.False(s.IsTrial); /* the two trial flights were used up long ago */ Assert.Equal(before, s.Look(Directory.GetFiles(s.Copies, "before-reset-*.db").Single()));
+        Assert.Equal(["space", "iss", "first", "clean"], Fly(s, 60).Select(a => a.Code)); /* and everything can be earned anew */ s.TakeCopy(Directory.GetFiles(s.Copies, "before-reset-*.db").Single()); Assert.Equal(before, s.Contents());
+    }
+
+    [Fact] public void Unused_trial_flights_stay_after_a_reset() { using var s = New(); Fly(s, 5); s.ResetProgress(); Assert.Equal((1, true), (s.TrialFlights, s.IsTrial)); Fly(s, 5); Assert.False(s.IsTrial); }
+
+    /// <summary>The copy comes first: when it cannot be saved, nothing is touched.</summary>
+    [Fact] public void Without_a_copy_there_is_no_reset() { using var s = New(); Fly(s, 60); Directory.Delete(s.Copies, true); File.WriteAllText(s.Copies, "a file stands where the folder should be"); Assert.ThrowsAny<IOException>(s.ResetProgress); Assert.Equal(60, s.Points()); Assert.NotEmpty(s.Awards()); }
+
     static DateOnly Day(int shift) => DateOnly.FromDateTime(DateTime.Now).AddDays(shift);
     static int _minute;
 

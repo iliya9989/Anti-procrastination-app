@@ -35,7 +35,7 @@ public partial class AwardsPage : UserControl
         foreach (var m in Route.Meetings)
         {
             bool open = m.Points <= points;
-            Meetings.Children.Add(Column(new() { Key = m.Key, Open = open, Pixel = 4, Margin = new(0, 0, 0, 4), HorizontalAlignment = HorizontalAlignment.Center }, open ? m.Name : "", open ? "" : Loc.T("award.left", Texts.Hours(m.Points - points)), open, open ? m.Fact : null));
+            Meetings.Children.Add(Column(new() { Key = m.Key, Open = open, Pixel = 4, Margin = new(0, 6, 0, 4), HorizontalAlignment = HorizontalAlignment.Center }, open ? m.Name : "", open ? "" : Loc.T("award.left", Texts.Hours(m.Points - points)), open, open ? m.Fact : null));
         }
 
         FocusCards.Children.Clear();
@@ -65,7 +65,7 @@ public partial class AwardsPage : UserControl
 
     Brush Colour(string name) => (Brush)FindResource(name);
 
-    /// <summary>One place of the route or one meeting: thirteen of them stand side by side, so the letters are small.</summary>
+    /// <summary>One place of the route or one meeting: a dozen of them stand side by side, so the letters are small.</summary>
     StackPanel Column(SignView? sign, string name, string note, bool reached, string? tip)
     {
         var p = new StackPanel { Margin = new(1, 0, 1, 0), ToolTip = tip, Background = Brushes.Transparent };

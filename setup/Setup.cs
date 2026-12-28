@@ -14,6 +14,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -34,13 +35,18 @@ sealed class Options
 {
     static string Local(string path) => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), path);
 
-    public string Folder = Local(@"Programs\Focus Rocket"), Data = Local("FocusRocket"), Key = "FocusRocket";
+    public string Folder, Data = Local("FocusRocket"), Key = "FocusRocket";
     /// <summary>Where the quiet installer writes what has gone wrong.</summary>
     public string Log = Path.Combine(Path.GetTempPath(), "FocusRocketSetup.log"), Temp = Path.GetTempPath();
     public string Menu = Environment.GetFolderPath(Environment.SpecialFolder.Programs), Desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-    public bool Quiet, NoDesktop, WithData, Own, Everyone;
+    public string Pins = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+    public bool Quiet, NoDesktop, WithData, Everyone;
+    /// <summary>A check with folders of its own: the program and the data of the person are left alone.</summary>
+    public bool Own;
     /// <summary>The uninstaller that has made this copy of itself: a program cannot delete its own file.</summary>
     public int Parent;
+    /// <summary>For the checks: the folder the person «chooses», without the window of Windows.</summary>
+    public string Picked;
     public string[] Args;
 
     public static Options Read(string[] a)
@@ -56,16 +62,26 @@ sealed class Options
                 case "--with-data": o.WithData = true; break;
                 case "--everyone": o.Everyone = true; break;
                 case "--folder": o.Folder = Path.GetFullPath(Next()); o.Own = true; break;
-                case "--data": o.Data = Path.GetFullPath(Next()); break;
+                case "--data": o.Data = Path.GetFullPath(Next()); o.Own = true; break;
                 case "--menu": o.Menu = Path.GetFullPath(Next()); break;
                 case "--desktop": o.Desktop = Path.GetFullPath(Next()); break;
+                case "--pins": o.Pins = Path.GetFullPath(Next()); break;
                 case "--key": o.Key = Next(); break;
                 case "--log": o.Log = Path.GetFullPath(Next()); break;
                 case "--temp": o.Temp = Path.GetFullPath(Next()); break;
                 case "--parent": int.TryParse(Next(), out o.Parent); break;
+                case "--pick": o.Picked = Next(); break;
+                case "--language": Language.Now = Language.Find(Next()) ?? Language.Now; break;
             }
         }
+        o.Folder = o.Folder ?? Installed(o) ?? Local(@"Programs\Focus Rocket");
         return o;
+    }
+
+    /// <summary>Where the program lies already, or null. An update has to go there, and not to the usual place.</summary>
+    public static string Installed(Options o)
+    {
+        using (var k = Registry.CurrentUser.OpenSubKey(o.RegistryPath)) return k?.GetValue("InstallLocation") is string folder && Place.IsOurs(folder) ? folder : null;
     }
 
     public string Exe => Path.Combine(Folder, "FocusRocket.exe");
@@ -74,10 +90,84 @@ sealed class Options
     public string RegistryPath => @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + Key;
 }
 
+/// <summary>Which folder the program may take. An installation replaces the whole folder, so it never takes one with other files.</summary>
+static class Place
+{
+    const long Needed = 350L << 20; // the old version and the new one lie side by side for a moment
+
+    public static bool IsOurs(string folder) => File.Exists(Path.Combine(folder, "FocusRocket.exe")) && File.Exists(Path.Combine(folder, Work.Remover));
+    static bool IsEmpty(string folder) => !Directory.Exists(folder) || !Directory.EnumerateFileSystemEntries(folder).Any();
+
+    /// <summary>The program gets a folder of its own inside the chosen one.</summary>
+    public static string Inside(string chosen)
+    {
+        chosen = Path.GetFullPath(chosen);
+        bool own = IsOurs(chosen) || Path.GetFileName(chosen.TrimEnd('\\')).Equals("Focus Rocket", StringComparison.OrdinalIgnoreCase);
+        return own ? chosen : Path.Combine(chosen, "Focus Rocket");
+    }
+
+    static bool Within(string folder, string other) => other != null && folder.StartsWith(other.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+
+    /// <returns>What the person has to know, or null when everything is fine.</returns>
+    public static string Trouble(Options o, string folder)
+    {
+        try
+        {
+            // After a move the old folder goes away with everything in it, and the folder with the data may be removed as well
+            foreach (string outer in new[] { Options.Installed(o), o.Data }) if (Within(folder, outer)) return Texts.T("setup.folderTaken", outer);
+            string disk = Path.GetPathRoot(folder);
+            if (disk.StartsWith(@"\\") || new DriveInfo(disk).DriveType == DriveType.Network) return Texts.T("setup.folderNet", folder);
+            if (!IsOurs(folder) && !IsEmpty(folder)) return Texts.T("setup.folderTaken", folder);
+            // Windows alone knows who may write there, so a small folder is made for a moment beside the place of the program
+            string near = Path.GetDirectoryName(folder); while (near != null && !Directory.Exists(near)) near = Path.GetDirectoryName(near);
+            string trial = Path.Combine(near ?? disk, "FocusRocket-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(trial); Directory.Delete(trial);
+            return new DriveInfo(disk).AvailableFreeSpace < Needed ? Texts.T("setup.diskFull") : null;
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is System.Security.SecurityException) { return Texts.T("setup.folderClosed", folder); }
+    }
+}
+
+/// <summary>The window of Windows where a folder is chosen or a new one is made.</summary>
+static class FolderWindow
+{
+    [ComImport, Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")] class Dialog { }
+    [ComImport, Guid("42F85136-DB7E-439C-85F1-E4075D135FC8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IDialog
+    {
+        [PreserveSig] int Show(IntPtr owner);
+        void SetFileTypes(uint count, IntPtr types); void SetFileTypeIndex(uint n); void GetFileTypeIndex(out uint n); void Advise(IntPtr events, out uint cookie); void Unadvise(uint cookie);
+        void SetOptions(uint options); void GetOptions(out uint options); void SetDefaultFolder(IItem item); void SetFolder(IItem item); void GetFolder(out IItem item); void GetCurrentSelection(out IItem item);
+        void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string name); void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string name); void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
+        void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string text); void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string text); void GetResult(out IItem item);
+    }
+    [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IItem { void BindToHandler(IntPtr context, ref Guid handler, ref Guid id, out IntPtr result); void GetParent(out IItem parent); void GetDisplayName(uint kind, [MarshalAs(UnmanagedType.LPWStr)] out string name); }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHCreateItemFromParsingName(string path, IntPtr context, ref Guid id, out IItem item);
+
+    /// <returns>Null when the person has changed their mind.</returns>
+    public static string Ask(IntPtr owner, string title, string from)
+    {
+        try { return Choose(owner, title, from); } catch (COMException) { return null; } // a place that is not a real folder, a library for example
+    }
+
+    static string Choose(IntPtr owner, string title, string from)
+    {
+        var d = (IDialog)new Dialog();
+        d.GetOptions(out uint options); d.SetOptions(options | 0x20 | 0x40); // folders only, and only those that lie on a disk
+        d.SetTitle(title);
+        while (from != null && !Directory.Exists(from)) from = Path.GetDirectoryName(from);
+        var id = typeof(IItem).GUID;
+        if (from != null && SHCreateItemFromParsingName(from, IntPtr.Zero, ref id, out var start) == 0) d.SetFolder(start);
+        if (d.Show(owner) != 0) return null;
+        d.GetResult(out var item); item.GetDisplayName(0x80058000, out string path);
+        return path;
+    }
+}
+
 /// <summary>What is done with files, shortcuts and the registry. It knows nothing about windows.</summary>
 static class Work
 {
-    const string Remover = "Uninstall.exe";
+    public const string Remover = "Uninstall.exe";
     static readonly Assembly Me = Assembly.GetExecutingAssembly();
     public static readonly string Version = FileVersionInfo.GetVersionInfo(Me.Location).FileVersion;
     public static bool Installs => Me.GetManifestResourceInfo("payload.zip") != null;
@@ -85,7 +175,11 @@ static class Work
     // ---- the running program ----
 
     /// <summary>All copies of the program, wherever they lie, because they share the data. Only the checks look at one folder.</summary>
-    static List<Process> Running(Options o) => Process.GetProcessesByName("FocusRocket").Where(p => !o.Own || o.Everyone || FileOf(p).Equals(o.Exe, StringComparison.OrdinalIgnoreCase)).ToList();
+    static List<Process> Running(Options o)
+    {
+        var mine = new[] { o.Folder, Options.Installed(o) ?? o.Folder }.Select(d => Path.Combine(d, "FocusRocket.exe")).ToList(); // the program may be moving from one folder to another
+        return Process.GetProcessesByName("FocusRocket").Where(p => !o.Own || o.Everyone || mine.Contains(FileOf(p), StringComparer.OrdinalIgnoreCase)).ToList();
+    }
 
     [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int process);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
@@ -105,8 +199,8 @@ static class Work
 
     public static void CloseProgram(Options o)
     {
-        if (Flying(o)) throw new Stop(Texts.T("flying"));
-        foreach (var p in Running(o)) { AskToClose(p); if (!p.WaitForExit(8000)) throw new Stop(Texts.T("stillOpen")); }
+        if (Flying(o)) throw new Stop(Texts.T("setup.flying"));
+        foreach (var p in Running(o)) { AskToClose(p); if (!p.WaitForExit(8000)) throw new Stop(Texts.T("setup.stillOpen")); }
     }
 
     delegate bool EachWindow(IntPtr h, IntPtr l);
@@ -130,20 +224,24 @@ static class Work
     /// <summary>The new files are unpacked beside the old ones and take their place in one move, so a failure in the middle leaves the old program whole.</summary>
     public static void Install(Options o, bool desktop, Action<double> tell)
     {
+        if (Place.Trouble(o, o.Folder) is string trouble) throw new Stop(trouble); // the window has asked already, but a folder with other files must never be lost
         CloseProgram(o);
-        string fresh = o.Folder + ".new", old = o.Folder + ".old";
+        string before = Options.Installed(o), fresh = o.Folder + ".new", old = o.Folder + ".old";
         try
         {
             Clear(fresh); Clear(old);
             Unpack(fresh, tell);
+            File.WriteAllText(Path.Combine(fresh, "language.txt"), Language.Now.Code); // the program starts in the language of its installer
             if (Directory.Exists(o.Folder)) Patiently(() => Directory.Move(o.Folder, old));
             try { Patiently(() => Directory.Move(fresh, o.Folder)); } catch { if (Directory.Exists(old) && !Directory.Exists(o.Folder)) Patiently(() => Directory.Move(old, o.Folder)); throw; }
         }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Forget(fresh); throw new Stop(Texts.T(Full(e) ? "diskFull" : "filesBusy", e.Message)); }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Forget(fresh); throw new Stop(Texts.T(Full(e) ? "setup.diskFull" : "setup.filesBusy", e.Message)); }
         Forget(old);
 
+        bool moves = before != null && !before.Equals(o.Folder, StringComparison.OrdinalIgnoreCase);
         Shortcut.Make(o.MenuLink, o.Exe);
-        if (desktop) Shortcut.Make(o.DesktopLink, o.Exe);
+        if (desktop) Shortcut.Make(o.DesktopLink, o.Exe); else if (File.Exists(o.DesktopLink) && Shortcut.Target(o.DesktopLink).StartsWith(before ?? o.Folder, StringComparison.OrdinalIgnoreCase)) File.Delete(o.DesktopLink);
+        if (moves) Follow(o, before);
         using (var k = Registry.CurrentUser.CreateSubKey(o.RegistryPath))
         {
             string remover = "\"" + Path.Combine(o.Folder, Remover) + "\"";
@@ -151,6 +249,15 @@ static class Work
             k.SetValue("UninstallString", remover); k.SetValue("QuietUninstallString", remover + " --quiet"); k.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"));
             k.SetValue("EstimatedSize", (int)(new DirectoryInfo(o.Folder).GetFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) / 1024), RegistryValueKind.DWord); k.SetValue("NoModify", 1); k.SetValue("NoRepair", 1);
         }
+    }
+
+    /// <summary>The program has moved: the icon the person has put on the taskbar goes with it, and the old folder is no longer needed.</summary>
+    static void Follow(Options o, string before)
+    {
+        if (Directory.Exists(o.Pins))
+            foreach (string pin in Directory.GetFiles(o.Pins, "*.lnk"))
+                if (Shortcut.Target(pin).Equals(Path.Combine(before, "FocusRocket.exe"), StringComparison.OrdinalIgnoreCase)) Shortcut.Make(pin, o.Exe);
+        try { TakeAway(before); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { } // something holds it: the program works from its new place anyway
     }
 
     /// <summary>An antivirus looks into new files and holds them for a moment, and a program that has just been closed lets go of its own not at once.</summary>
@@ -180,7 +287,7 @@ static class Work
         {
             // A file that was spoiled on the way would make a program that falls for no visible reason
             using (var sha = SHA256.Create()) using (var expected = new StreamReader(Me.GetManifestResourceStream("payload.sha")))
-                if (!BitConverter.ToString(sha.ComputeHash(packed)).Replace("-", "").Equals(expected.ReadToEnd().Trim(), StringComparison.OrdinalIgnoreCase)) throw new Stop(Texts.T("spoiled"));
+                if (!BitConverter.ToString(sha.ComputeHash(packed)).Replace("-", "").Equals(expected.ReadToEnd().Trim(), StringComparison.OrdinalIgnoreCase)) throw new Stop(Texts.T("setup.spoiled"));
             packed.Position = 0;
             using (var zip = new ZipArchive(packed, ZipArchiveMode.Read))
             {
@@ -215,11 +322,11 @@ static class Work
 
     public static void Remove(Options o, bool data, Action<double> tell)
     {
-        if (!File.Exists(o.Exe) && Directory.Exists(o.Folder)) throw new Stop(Texts.T("notHere", o.Folder)); // never deletes a folder that is not ours
+        if (!File.Exists(o.Exe) && Directory.Exists(o.Folder)) throw new Stop(Texts.T("setup.notHere", o.Folder)); // never deletes a folder that is not ours
         CloseProgram(o);
         // The record in the list of programs goes last: until then a removal that was stopped in the middle can be repeated
         try { if (data) TakeAway(o.Data); tell(.2); TakeAway(o.Folder); }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw new Stop(Texts.T("filesBusy", e.Message)); }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw new Stop(Texts.T("setup.filesBusy", e.Message)); }
         tell(.8);
         foreach (string link in new[] { o.MenuLink, o.DesktopLink }) if (File.Exists(link) && Shortcut.Target(link).Equals(o.Exe, StringComparison.OrdinalIgnoreCase)) File.Delete(link);
         Registry.CurrentUser.DeleteSubKey(o.RegistryPath, false);
@@ -247,7 +354,7 @@ static class Shortcut
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file));
         var link = (ILink)new Link();
-        link.SetPath(exe); link.SetWorkingDirectory(Path.GetDirectoryName(exe)); link.SetIconLocation(exe, 0); link.SetDescription(Texts.T("about"));
+        link.SetPath(exe); link.SetWorkingDirectory(Path.GetDirectoryName(exe)); link.SetIconLocation(exe, 0); link.SetDescription(Texts.T("setup.about"));
         ((IPersistFile)link).Save(file, true);
     }
 
@@ -284,47 +391,48 @@ static class Saved
     }
 }
 
-static class Texts
+/// <summary>The languages are the files of the program itself, so a new one appears here by itself.</summary>
+sealed class Language
 {
-    /// <summary>The language the program already speaks, otherwise that of Windows. The person can change it in the window.</summary>
-    public static bool Russian = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ru";
-    public static void Follow(string data) { if (Saved.Language(data) is string known) Russian = known == "ru"; }
-    static readonly Dictionary<string, string[]> All = new Dictionary<string, string[]>
+    public string Code { get; private set; }
+    public string Name => All["@name"];
+    public ImageSource Flag { get; private set; }
+    readonly Dictionary<string, string> All = new Dictionary<string, string>();
+
+    static readonly Dictionary<char, string> Colours = new Dictionary<char, string> { ['w'] = "#fbf6ec", ['r'] = "#d9363e", ['b'] = "#2f62cf", ['n'] = "#21418f", ['c'] = "#63b4e6", ['g'] = "#2f9a5c", ['y'] = "#ffcf4d", ['o'] = "#f08a3c", ['k'] = "#1d1a22" };
+
+    public static readonly List<Language> Known = Assembly.GetExecutingAssembly().GetManifestResourceNames().Where(n => n.EndsWith(".json")).Select(n => new Language(n)).OrderBy(l => l.Name, StringComparer.InvariantCulture).ToList();
+    public static Language Find(string code) => Known.Find(l => l.Code == code);
+    /// <summary>That of Windows, and English when there is no such translation.</summary>
+    public static Language OfWindows => Find(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName) ?? Find("en");
+    public static Language Now = OfWindows;
+
+    Language(string file)
     {
-        ["about"] = new[] { "Держит на экране только то, что нужно для учёбы", "Keeps only what you need for studying on the screen" },
-        ["ready"] = new[] { "Установить Focus Rocket", "Install Focus Rocket" },
-        ["readyText"] = new[] { "Версия {1}, займёт 160 МБ. Права администратора и интернет не нужны.\nПапка: {0}", "Version {1}, 160 MB. No administrator rights or internet needed.\nFolder: {0}" },
-        ["update"] = new[] { "Обновить до {0}", "Update to {0}" },
-        ["updateText"] = new[] { "Сейчас стоит версия {0}. Списки, полёты и очки останутся на месте.", "Version {0} is installed now. Your lists, flights and points stay." },
-        ["desktop"] = new[] { "Значок на рабочем столе", "Desktop shortcut" },
-        ["install"] = new[] { "Установить", "Install" }, ["doUpdate"] = new[] { "Обновить", "Update" }, ["cancel"] = new[] { "Отмена", "Cancel" }, ["close"] = new[] { "Закрыть", "Close" }, ["again"] = new[] { "Попробовать ещё раз", "Try again" },
-        ["open"] = new[] { "Focus Rocket сейчас открыта", "Focus Rocket is open now" },
-        ["openText"] = new[] { "Она закроется, а после установки её можно будет открыть снова.", "It will close, and you can open it again after the installation." },
-        ["openRemove"] = new[] { "Она закроется и будет удалена.", "It will close and be removed." },
-        ["closeAndGo"] = new[] { "Закрыть и продолжить", "Close it and go on" },
-        ["flyingTitle"] = new[] { "Идёт полёт", "A flight is on" },
-        ["flying"] = new[] { "Сейчас идёт полёт. Закончи его и нажми «Попробовать ещё раз»: иначе он сорвётся.", "A flight is on. Finish it and press “Try again”, otherwise it would be lost." },
-        ["stillOpen"] = new[] { "Focus Rocket не закрывается. Закрой её вручную и попробуй ещё раз.", "Focus Rocket does not close. Close it yourself and try again." },
-        ["working"] = new[] { "Устанавливаю…", "Installing…" }, ["removing"] = new[] { "Удаляю…", "Removing…" },
-        ["done"] = new[] { "Готово к полёту", "Ready for liftoff" },
-        ["doneText"] = new[] { "Focus Rocket теперь есть в меню «Пуск». Чтобы она видела вкладки Chrome, нужно расширение: программа сама расскажет, как его поставить.", "Focus Rocket is in the Start menu now. To see Chrome tabs it needs an extension: the program will tell you how to add it." },
-        ["doneUpdate"] = new[] { "Версия {0} на месте. Расширение для Chrome обновится само.", "Version {0} is in place. The Chrome extension updates itself." },
-        ["launch"] = new[] { "Открыть Focus Rocket", "Open Focus Rocket" },
-        ["failed"] = new[] { "Не получилось", "It did not work" },
-        ["filesBusy"] = new[] { "Файлы программы заняты или их нельзя менять. Закрой Focus Rocket и попробуй ещё раз.\n{0}", "The files of the program are in use or can't be changed. Close Focus Rocket and try again.\n{0}" },
-        ["diskFull"] = new[] { "На диске не хватает места, нужно около 350 МБ.", "The disk is full, about 350 MB are needed." },
-        ["spoiled"] = new[] { "Файл установщика повреждён. Скачай его ещё раз.", "The installer file is damaged. Download it again." },
-        ["remove"] = new[] { "Удалить Focus Rocket?", "Remove Focus Rocket?" },
-        ["removeText"] = new[] { "Программа и её значки исчезнут с этого компьютера.", "The program and its shortcuts will be gone from this computer." },
-        ["withData"] = new[] { "Удалить и мои списки, полёты и очки", "Remove my lists, flights and points too" },
-        ["keepsData"] = new[] { "Без галочки они останутся, и после новой установки всё будет на месте.", "Without the tick they stay, and after a new installation everything is back." },
-        ["doRemove"] = new[] { "Удалить", "Remove" },
-        ["removed"] = new[] { "Focus Rocket удалена", "Focus Rocket is removed" },
-        ["removedText"] = new[] { "Расширение остаётся в Chrome. Чтобы убрать и его, открой chrome://extensions, найди Focus Rocket и нажми Remove.", "The extension stays in Chrome. To remove it too, open chrome://extensions, find Focus Rocket and press Remove." },
-        ["notHere"] = new[] { "В папке {0} нет Focus Rocket, поэтому ничего не удалено.", "There is no Focus Rocket in the folder {0}, so nothing was removed." },
-    };
-    public static string T(string key, params object[] v) => string.Format(All[key][Russian ? 0 : 1], v);
+        Code = Path.GetFileNameWithoutExtension(file);
+        using (var r = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream(file), Encoding.UTF8))
+            foreach (var p in new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(r.ReadToEnd()))
+                if (p.Value is string text) All[p.Key] = text;
+                else if (p.Key == "@flag") Flag = Draw(((System.Collections.IEnumerable)p.Value).Cast<string>().ToList());
+    }
+
+    static ImageSource Draw(List<string> rows)
+    {
+        int w = rows[0].Length, h = rows.Count; var d = new byte[w * h * 4];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+        {
+            if ((x == 0 || x == w - 1) && (y == 0 || y == h - 1)) continue; // round corners
+            var c = (Color)ColorConverter.ConvertFromString(Colours[rows[y][x]]); int i = (y * w + x) * 4;
+            d[i] = c.B; d[i + 1] = c.G; d[i + 2] = c.R; d[i + 3] = 255;
+        }
+        var p = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, d, w * 4); p.Freeze(); return p;
+    }
+
+    public string this[string key] => All[key];
+    public override string ToString() => Name;
 }
+
+static class Texts { public static string T(string key, params object[] v) => string.Format(Language.Now[key], v); }
 
 /// <summary>The only window: it asks, shows how far the work is and tells how it has ended.</summary>
 sealed class SetupWindow
@@ -338,15 +446,28 @@ sealed class SetupWindow
     <Style x:Key='Second' TargetType='Button'><Setter Property='Foreground' Value='#FFF3DF'/><Setter Property='FontWeight' Value='ExtraBold'/><Setter Property='Cursor' Value='Hand'/>
       <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'><Border x:Name='Face' Background='#38203F' BorderBrush='#7D4A66' BorderThickness='2' CornerRadius='12' Padding='20,13'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
         <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Face' Property='Background' Value='#4A2C52'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Face' Property='BorderBrush' Value='#FFD27A'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
-    <Style x:Key='Quiet' TargetType='Button'><Setter Property='Foreground' Value='#F0CFAE'/><Setter Property='Cursor' Value='Hand'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'><Border x:Name='Face' Background='Transparent' CornerRadius='10' Padding='12,7'><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Face' Property='Background' Value='#38203F'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+    <DataTemplate x:Key='Tongue'><StackPanel Orientation='Horizontal'><Image Source='{Binding Flag}' Width='36' Height='24' RenderOptions.BitmapScalingMode='NearestNeighbor' Margin='0,0,12,0'/><TextBlock Text='{Binding Name}' VerticalAlignment='Center'/></StackPanel></DataTemplate>
+    <Style TargetType='ComboBoxItem'><Setter Property='Foreground' Value='#FFF3DF'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ComboBoxItem'><Border x:Name='Face' Background='Transparent' CornerRadius='8' Padding='12,9'><ContentPresenter/></Border>
+      <ControlTemplate.Triggers><Trigger Property='IsHighlighted' Value='True'><Setter TargetName='Face' Property='Background' Value='#4A2C52'/></Trigger><Trigger Property='IsSelected' Value='True'><Setter Property='Foreground' Value='#FFD27A'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+    <Style TargetType='ComboBox'><Setter Property='Foreground' Value='#FFF3DF'/><Setter Property='Cursor' Value='Hand'/><Setter Property='MaxDropDownHeight' Value='340'/><Setter Property='ItemTemplate' Value='{StaticResource Tongue}'/>
+      <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ComboBox'><Grid>
+        <ToggleButton Focusable='False' IsChecked='{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}'><ToggleButton.Template><ControlTemplate TargetType='ToggleButton'><Border x:Name='Face' Background='#38203F' BorderBrush='#7D4A66' BorderThickness='2' CornerRadius='12'><Path Data='M0,0 L6,6 L12,0' Stroke='#F0CFAE' StrokeThickness='2.5' HorizontalAlignment='Right' VerticalAlignment='Center' Margin='0,2,14,0'/></Border>
+          <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Face' Property='Background' Value='#4A2C52'/></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template></ToggleButton>
+        <ContentPresenter Content='{TemplateBinding SelectionBoxItem}' ContentTemplate='{TemplateBinding SelectionBoxItemTemplate}' Margin='12,0,36,0' VerticalAlignment='Center' IsHitTestVisible='False'/>
+        <Popup IsOpen='{TemplateBinding IsDropDownOpen}' AllowsTransparency='True' Placement='Bottom' VerticalOffset='4' Focusable='False'><Border Background='#1D1026' BorderBrush='#7D4A66' BorderThickness='2' CornerRadius='12' Padding='4' MinWidth='{TemplateBinding ActualWidth}' MaxHeight='{TemplateBinding MaxDropDownHeight}'><ScrollViewer VerticalScrollBarVisibility='Auto'><ItemsPresenter/></ScrollViewer></Border></Popup>
+      </Grid></ControlTemplate></Setter.Value></Setter></Style>
     <Style TargetType='CheckBox'><Setter Property='Foreground' Value='#FFF3DF'/><Setter Property='Cursor' Value='Hand'/>
       <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='CheckBox'><StackPanel Orientation='Horizontal' Background='Transparent'><Border x:Name='Box' Width='26' Height='26' CornerRadius='8' Background='#38203F' BorderBrush='#7D4A66' BorderThickness='2'><Path x:Name='Mark' Visibility='Collapsed' Data='M1,5h2v2h-2z M3,7h2v2h-2z M5,5h2v2h-2z M7,3h2v2h-2z M9,1h2v2h-2z' Fill='#2A1230' Width='14' Height='14' Stretch='Uniform'/></Border><ContentPresenter VerticalAlignment='Center' Margin='10,0,0,0'/></StackPanel>
         <ControlTemplate.Triggers><Trigger Property='IsChecked' Value='True'><Setter TargetName='Mark' Property='Visibility' Value='Visible'/><Setter TargetName='Box' Property='Background' Value='#FFD27A'/><Setter TargetName='Box' Property='BorderBrush' Value='#FFD27A'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Box' Property='BorderBrush' Value='#FFF3DF'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
   </Window.Resources>
-  <StackPanel><Image x:Name='Banner' Width='620' Height='200' RenderOptions.BitmapScalingMode='NearestNeighbor'/>
+  <StackPanel><Grid><Image x:Name='Banner' Width='620' Height='200' RenderOptions.BitmapScalingMode='NearestNeighbor'/>
+      <ComboBox x:Name='Languages' Width='200' Height='46' HorizontalAlignment='Right' VerticalAlignment='Top' Margin='0,14,14,0' AutomationProperties.AutomationId='Languages' AutomationProperties.Name='Language'/></Grid>
     <StackPanel Margin='32,20,32,32'>
-      <DockPanel><Button x:Name='Tongue' DockPanel.Dock='Right' VerticalAlignment='Top' Margin='12,2,0,0' Style='{StaticResource Quiet}' AutomationProperties.AutomationId='Tongue'/><TextBlock x:Name='Head' FontSize='34' TextWrapping='Wrap' AutomationProperties.AutomationId='Head'/></DockPanel>
+      <TextBlock x:Name='Head' FontSize='34' TextWrapping='Wrap' AutomationProperties.AutomationId='Head'/>
       <TextBlock x:Name='Text' Foreground='#F0CFAE' TextWrapping='Wrap' Margin='0,8,0,0' LineHeight='23' AutomationProperties.AutomationId='Text'/>
+      <StackPanel x:Name='Where'><DockPanel Margin='0,16,0,0'><Button x:Name='Pick' DockPanel.Dock='Right' Style='{StaticResource Second}' Margin='10,0,0,0' AutomationProperties.AutomationId='Pick'/>
+          <Border Background='#2A1735' CornerRadius='12' Padding='14,5'><StackPanel VerticalAlignment='Center'><TextBlock x:Name='FolderTitle' FontSize='13' Foreground='#F0CFAE'/><TextBlock x:Name='Folder' TextTrimming='CharacterEllipsis' AutomationProperties.AutomationId='Folder'/></StackPanel></Border></DockPanel>
+        <TextBlock x:Name='FolderNote' TextWrapping='Wrap' FontSize='15' Margin='2,8,0,0' AutomationProperties.AutomationId='FolderNote'/></StackPanel>
       <CheckBox x:Name='Tick' Margin='0,18,0,0' HorizontalAlignment='Left' AutomationProperties.AutomationId='Tick'/><TextBlock x:Name='TickNote' Foreground='#F0CFAE' FontSize='15' TextWrapping='Wrap' Margin='36,4,0,0'/>
       <Border x:Name='Bar' Height='10' CornerRadius='5' Background='#38203F' Margin='0,26,0,20'><Border x:Name='Done' HorizontalAlignment='Left' Width='0' CornerRadius='5' Background='#FFD27A'/></Border>
       <StackPanel x:Name='Buttons' Orientation='Horizontal' Margin='0,24,0,0'><Button x:Name='Yes' Style='{StaticResource Main}' AutomationProperties.AutomationId='Yes'/><Button x:Name='No' Style='{StaticResource Second}' Margin='14,0,0,0' AutomationProperties.AutomationId='No'/></StackPanel>
@@ -358,21 +479,24 @@ sealed class SetupWindow
     readonly Options _o;
     readonly bool _install;
     readonly Window _w;
-    readonly string _before;
+    readonly string _before, _beforeIn;
+    string _trouble;
     Action _yes, _no;
 
     T Part<T>(string name) where T : class => (T)_w.FindName(name);
 
     public SetupWindow(Options o, bool install)
     {
-        _o = o; _install = install; _before = Work.InstalledVersion(o);
+        _o = o; _install = install; _before = Work.InstalledVersion(o); _beforeIn = Options.Installed(o);
         _w = (Window)XamlReader.Parse(Look);
         _w.FontFamily = Font("Nunito"); Part<TextBlock>("Head").FontFamily = Font("Pixelify Sans");
         Part<Image>("Banner").Source = BitmapFrame.Create(Assembly.GetExecutingAssembly().GetManifestResourceStream("banner.png"), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
         _w.Icon = BitmapFrame.Create(Assembly.GetExecutingAssembly().GetManifestResourceStream("rocket.ico"), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
         _w.SourceInitialized += (s, e) => { var h = new WindowInteropHelper(_w).Handle; int on = 1, colour = 0x00190A13; DwmSetWindowAttribute(h, 20, ref on, 4); DwmSetWindowAttribute(h, 35, ref colour, 4); };
         Part<Button>("Yes").Click += (s, e) => _yes(); Part<Button>("No").Click += (s, e) => _no();
-        Part<Button>("Tongue").Click += (s, e) => { Texts.Russian = !Texts.Russian; bool tick = Part<CheckBox>("Tick").IsChecked == true; First(); Part<CheckBox>("Tick").IsChecked = tick; };
+        Part<Button>("Pick").Click += (s, e) => Pick();
+        var languages = Part<ComboBox>("Languages"); languages.ItemsSource = Language.Known; languages.SelectedItem = Language.Now;
+        languages.SelectionChanged += (s, e) => { Language.Now = (Language)languages.SelectedItem; _trouble = null; bool tick = Part<CheckBox>("Tick").IsChecked == true; First(); Part<CheckBox>("Tick").IsChecked = tick; };
         _w.Closing += (s, e) => e.Cancel = _busy; // half of a program is worse than none
         First();
     }
@@ -389,9 +513,9 @@ sealed class SetupWindow
             Directory.CreateDirectory(folder);
             foreach (string f in Assembly.GetExecutingAssembly().GetManifestResourceNames().Where(n => n.EndsWith(".ttf")))
             {
-                string to = Path.Combine(folder, f);
-                if (File.Exists(to)) continue;
-                using (var from = Assembly.GetExecutingAssembly().GetManifestResourceStream(f)) using (var file = File.Create(to)) from.CopyTo(file);
+                string to = Path.Combine(folder, f); var font = new MemoryStream();
+                using (var from = Assembly.GetExecutingAssembly().GetManifestResourceStream(f)) from.CopyTo(font);
+                if (!File.Exists(to) || !File.ReadAllBytes(to).SequenceEqual(font.ToArray())) File.WriteAllBytes(to, font.ToArray());
             }
             return new FontFamily(new Uri(folder + Path.DirectorySeparatorChar), "./#" + name);
         }
@@ -400,7 +524,8 @@ sealed class SetupWindow
 
     void Show(string head, string text, string yes, Action onYes, string no, Action onNo, string tick = null, string tickNote = null)
     {
-        var tongue = Part<Button>("Tongue"); tongue.Content = Texts.Russian ? "English" : "Русский"; tongue.Visibility = tick == null ? Visibility.Collapsed : Visibility.Visible; // only on the first page
+        Part<ComboBox>("Languages").Visibility = tick == null ? Visibility.Collapsed : Visibility.Visible; // only on the first page
+        Part<StackPanel>("Where").Visibility = tick == null || !_install ? Visibility.Collapsed : Visibility.Visible;
         Part<TextBlock>("Head").Text = head; Part<TextBlock>("Text").Text = text;
         Part<Button>("Yes").Content = yes; _yes = onYes; Part<Button>("No").Content = no; _no = onNo;
         Part<Button>("Yes").Visibility = yes == null ? Visibility.Collapsed : Visibility.Visible; Part<Button>("No").Visibility = no == null ? Visibility.Collapsed : Visibility.Visible;
@@ -414,16 +539,37 @@ sealed class SetupWindow
 
     void First()
     {
-        if (!_install) { Show(Texts.T("remove"), Texts.T("removeText"), Texts.T("doRemove"), Next, Texts.T("cancel"), _w.Close, Texts.T("withData"), Texts.T("keepsData")); return; }
+        if (!_install) { Show(Texts.T("setup.remove"), Texts.T("setup.removeText"), Texts.T("setup.doRemove"), Next, Texts.T("common.cancel"), _w.Close, Texts.T("setup.withData"), Texts.T("setup.keepsData")); return; }
         Part<CheckBox>("Tick").IsChecked = _before == null || File.Exists(_o.DesktopLink);
-        if (_before == null) Show(Texts.T("ready"), Texts.T("readyText", _o.Folder, Work.Version), Texts.T("install"), Next, Texts.T("cancel"), _w.Close, Texts.T("desktop"));
-        else Show(Texts.T("update", Work.Version), Texts.T("updateText", _before), Texts.T("doUpdate"), Next, Texts.T("cancel"), _w.Close, Texts.T("desktop"));
+        ShowFolder();
+        if (_before == null) Show(Texts.T("setup.ready"), Texts.T("setup.readyText", Work.Version), Texts.T("setup.install"), Next, Texts.T("common.cancel"), _w.Close, Texts.T("setup.desktop"));
+        else if (_before == Work.Version) Show(Texts.T("setup.same"), Texts.T("setup.sameText", _before), Texts.T("setup.doAgain"), Next, Texts.T("common.cancel"), _w.Close, Texts.T("setup.desktop"));
+        else Show(Texts.T("setup.update", Work.Version), Texts.T("setup.updateText", _before), Texts.T("setup.doUpdate"), Next, Texts.T("common.cancel"), _w.Close, Texts.T("setup.desktop"));
+    }
+
+    /// <summary>Where the program will be, and what is wrong with the folder that was chosen last.</summary>
+    void ShowFolder()
+    {
+        bool moves = _beforeIn != null && !_beforeIn.Equals(_o.Folder, StringComparison.OrdinalIgnoreCase); var note = Part<TextBlock>("FolderNote");
+        Part<TextBlock>("FolderTitle").Text = Texts.T("setup.folder"); Part<TextBlock>("Folder").Text = _o.Folder; Part<TextBlock>("Folder").ToolTip = _o.Folder; Part<Button>("Pick").Content = Texts.T("setup.pick");
+        note.Text = _trouble ?? (moves ? Texts.T("setup.folderMoves") : ""); note.Visibility = note.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+        note.Foreground = (Brush)new BrushConverter().ConvertFromString(_trouble == null ? "#F0CFAE" : "#FF8A66");
+    }
+
+    void Pick()
+    {
+        string chosen = _o.Picked ?? FolderWindow.Ask(new WindowInteropHelper(_w).Handle, Texts.T("setup.pickTitle"), Path.GetDirectoryName(_o.Folder));
+        if (chosen == null) return;
+        string folder = Place.Inside(chosen);
+        _trouble = Place.Trouble(_o, folder);
+        if (_trouble == null) _o.Folder = folder; // otherwise the good one stays
+        ShowFolder();
     }
 
     void Next()
     {
-        if (Work.Flying(_o)) Show(Texts.T("flyingTitle"), Texts.T("flying"), Texts.T("again"), Next, Texts.T("close"), _w.Close);
-        else if (Work.Open(_o)) Show(Texts.T("open"), Texts.T(_install ? "openText" : "openRemove"), Texts.T("closeAndGo"), Go, Texts.T("cancel"), _w.Close);
+        if (Work.Flying(_o)) Show(Texts.T("setup.flyingTitle"), Texts.T("setup.flying"), Texts.T("setup.again"), Next, Texts.T("common.close"), _w.Close);
+        else if (Work.Open(_o)) Show(Texts.T("setup.open"), Texts.T(_install ? "setup.openText" : "setup.openRemove"), Texts.T("setup.closeAndGo"), Go, Texts.T("common.cancel"), _w.Close);
         else Go();
     }
 
@@ -431,7 +577,7 @@ sealed class SetupWindow
     {
         bool tick = Part<CheckBox>("Tick").IsChecked == true;
         _busy = true;
-        Show(Texts.T(_install ? "working" : "removing"), "", null, null, null, null);
+        Show(Texts.T(_install ? "setup.working" : "setup.removing"), "", null, null, null, null);
         var bar = Part<Border>("Done"); bar.Width = 0;
         void Tell(double share) => _w.Dispatcher.BeginInvoke(new Action(() => bar.Width = Math.Max(0, Part<Border>("Bar").ActualWidth * share)));
         string wrong = null;
@@ -439,9 +585,9 @@ sealed class SetupWindow
         catch (Stop e) { wrong = e.Message; }
         catch (Exception e) { wrong = e.Message; }
         _busy = false;
-        if (wrong != null) Show(Texts.T("failed"), wrong, Texts.T("again"), Next, Texts.T("close"), _w.Close);
-        else if (!_install) Show(Texts.T("removed"), Texts.T("removedText"), Texts.T("close"), _w.Close, null, null);
-        else Show(Texts.T("done"), _before == null ? Texts.T("doneText") : Texts.T("doneUpdate", Work.Version), Texts.T("launch"), () => { Process.Start(new ProcessStartInfo(_o.Exe, _o.Own ? "--data \"" + _o.Data + "\"" : "") { WorkingDirectory = _o.Folder, UseShellExecute = false })?.Dispose(); _w.Close(); }, Texts.T("close"), _w.Close);
+        if (wrong != null) Show(Texts.T("setup.failed"), wrong, Texts.T("setup.again"), Next, Texts.T("common.close"), _w.Close);
+        else if (!_install) Show(Texts.T("setup.removed"), Texts.T("setup.removedText"), Texts.T("common.close"), _w.Close, null, null);
+        else Show(Texts.T("setup.done"), _before == null ? Texts.T("setup.doneText") : Texts.T("setup.doneUpdate", Work.Version), Texts.T("setup.launch"), () => { Process.Start(new ProcessStartInfo(_o.Exe, _o.Own ? "--data \"" + _o.Data + "\"" : "") { WorkingDirectory = _o.Folder, UseShellExecute = false })?.Dispose(); _w.Close(); }, Texts.T("common.close"), _w.Close);
     }
 }
 
@@ -490,7 +636,8 @@ static class Program
         if (!o.Quiet && !o.Own && Outside.Go()) return 0;
         if (!Work.Installs && o.Parent == 0) { Work.Relocate(o); return 0; }
         Work.WaitForParent(o);
-        Texts.Follow(o.Data);
+        // The installer speaks the language of Windows. The uninstaller is a part of the program, so it speaks as the program does
+        if (!Work.Installs && !args.Contains("--language")) Language.Now = Language.Find(Saved.Language(o.Data) ?? "") ?? Language.Now;
         RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly; // a still picture does not need the graphics card and its driver
         if (!o.Quiet) { new SetupWindow(o, Work.Installs).Run(); return 0; }
         try { if (Work.Installs) Work.Install(o, !o.NoDesktop, _ => { }); else Work.Remove(o, o.WithData, _ => { }); return 0; }

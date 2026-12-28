@@ -44,9 +44,12 @@ static class TestDoor
             if (s.RootVisual is not UIElement root || UIElementAutomationPeer.CreatePeerForElement(root) is not { } top || Find(top, number) is not { } p) continue;
             if (what == "focus") { (p as UIElementAutomationPeer)?.Owner.Focus(); return 1; }
             if (!p.IsEnabled()) return 3;
-            if (what == "press") ((IInvokeProvider)p.GetPattern(PatternInterface.Invoke)).Invoke(); // it only stands in the queue, as always
-            else if (what == "choose") ((ISelectionItemProvider)p.GetPattern(PatternInterface.SelectionItem)).Select();
-            else ((IValueProvider)p.GetPattern(PatternInterface.Value)).SetValue(what["value ".Length..]);
+            if (what == "press" && p.GetPattern(PatternInterface.Invoke) is IInvokeProvider button) button.Invoke(); // it only stands in the queue, as always
+            else if (what == "choose" && p.GetPattern(PatternInterface.SelectionItem) is ISelectionItemProvider line) line.Select();
+            else if (what == "open" && p.GetPattern(PatternInterface.ExpandCollapse) is IExpandCollapseProvider closed) closed.Expand();
+            else if (what == "close" && p.GetPattern(PatternInterface.ExpandCollapse) is IExpandCollapseProvider open) open.Collapse();
+            else if (what.StartsWith("value ") && p.GetPattern(PatternInterface.Value) is IValueProvider box) box.SetValue(what["value ".Length..]);
+            else return 2;
             return 1;
         }
         return 2;

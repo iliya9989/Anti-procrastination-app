@@ -23,7 +23,7 @@ public sealed class Store : IDisposable
     public Restored? Restored { get; }
     public static string DefaultFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FocusRocket");
 
-    /// <param name="language">For new data: the language of the interface and of the first list. By default the same as in Windows.</param>
+    /// <param name="language">For new data: the language of the interface and of the first list. By default the one the installer was used in, or that of Windows.</param>
     public Store(string folder, string? language = null)
     {
         Folder = folder;
@@ -40,7 +40,7 @@ public sealed class Store : IDisposable
     {
         long version = One<long>("PRAGMA user_version");
         if (version > SchemaVersion) throw new InvalidOperationException(Loc.T("crash.newer"));
-        if (version == 0) Create(language ?? Loc.ForSystem());
+        if (version == 0) Create(language ?? Loc.ForNewPerson(AppContext.BaseDirectory));
         else if (version < SchemaVersion) Upgrade(version);
         if (Setting("trials") is null) SetSetting("trials", (FlightCount() + MoreTrials).ToString()); // data from before release 0.1.3: more trial flights while the program is being tested
         Reward(); // the first start after release 0.1: the flights so far bring their achievements
@@ -353,6 +353,23 @@ public sealed class Store : IDisposable
         With(file, c => { c.BackupDatabase(_db); return true; });
         Run("PRAGMA journal_mode=WAL");
         Prepare(null);
+        BackUpToday();
+    }
+
+    /// <summary>
+    /// The rocket goes back to the Earth: flights, points, achievements, statistics and the journal are gone, lists and settings stay.
+    /// What was here goes to a copy of its own first, and without that copy nothing is touched.
+    /// </summary>
+    public void ResetProgress()
+    {
+        BackUp($"before-reset-{DateTime.Now:yyyy-MM-dd-HHmmss}.db");
+        long trials = Math.Max(0, TrialFlights - FlightCount()); // the person knows the program already, so the trial flights do not come back
+        using (var t = _db.BeginTransaction())
+        {
+            Run("DELETE FROM study_days; DELETE FROM flights; DELETE FROM violations; DELETE FROM achievements; DELETE FROM current_flight");
+            SetSetting("trials", trials.ToString());
+            t.Commit();
+        }
         BackUpToday();
     }
 

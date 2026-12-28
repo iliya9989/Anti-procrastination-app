@@ -8,12 +8,6 @@ public static class Signs
 {
     public const int Size = 11, Radius = 7;
 
-    static readonly Dictionary<char, uint> Palette = new()
-    {
-        ['w'] = Rgb("#fff3df"), ['l'] = Rgb("#d9c3b0"), ['g'] = Rgb("#a08a86"), ['k'] = Rgb("#5d4a58"), ['r'] = Rgb("#ff7a59"), ['R'] = Rgb("#b8452f"), ['y'] = Rgb("#ffd27a"), ['o'] = Rgb("#e59445"),
-        ['b'] = Rgb("#6cc3d4"), ['B'] = Rgb("#2f7fa8"), ['c'] = Rgb("#ffffff"), ['n'] = Rgb("#4f8fc8"), ['N'] = Rgb("#25507f"), ['t'] = Rgb("#bdeee2"), ['v'] = Rgb("#c9a2d8"),
-    };
-
     static readonly Dictionary<string, string[]> Drawn = new()
     {
         ["space"] = ["...........", "...c.......", "........l..", ".l.........", "......c....", "...tttt....", ".ttbbbbtt..", "tbbBBBBbbt.", "bBBBBBBBBbb", ".BBNNNNBB..", "..NNNNNN..."],
@@ -34,6 +28,27 @@ public static class Signs
         ["ice"] = [".....cc....", "....ctbb...", "...cttbbB..", "..cttbbbB..", ".cttbtbbbB.", ".ttbbbtbbB.", ".tbtbbbbBB.", "..bbbbbBBB.", "..BbbbBBB..", "...BBBBB...", "..........."],
         ["leonids"] = ["..c......y.", ".y.....c...", "y.....y....", ".....y..c..", "..c....y...", ".y....y....", "y..c......c", "..y....c.y.", ".y....y.y..", ".....y.....", "..........."],
         ["titan"] = ["...oooooo..", "..oyyyyyoo.", ".oyccyyyyoo", ".oycyyyyyoo", "oyyyyyyyooR", "oyyyyyyoooR", ".oyyyyooooR", ".ooyyoooRR.", "..ooooooR..", "...oRRRR...", "..........."],
+        ["chandra"] = ["...........", ".nN.....nN.", ".Nn.....Nn.", "...ssssss..", "kKswwwwwwy.", "KKsSSSSSSo.", "...DDDDDD..", ".nN.....nN.", ".Nn.....Nn.", "...........", "..........."],
+        ["turtles"] = ["...........", "...sstts...", "..stttbbs..", ".sEEettbs..", ".sEKEttbs..", ".sEEEttyyo.", "..sEEyoyoO.", "...yoyoyoO.", "...oyoyoOO.", "...EE...EE.", "..........."],
+        ["apollo"] = ["...........", "....sss....", "...swwwS...", "...wKwKS...", "...swwSS...", "..yoyoyoO..", "..oyoyoOO..", "..yoyoyoO..", "..S..o..S..", ".SS.....SS.", "..........."],
+        ["bennu"] = ["......nSn..", ".......s...", "....ll.S...", "...llllg...", "..lllglgg..", ".lllllllgk.", ".glllgllgk.", "..gllllgk..", "...gggkk...", "....kk.....", "..........."],
+        ["sail"] = [".....s.....", "....sws....", "...swwls...", "..swwwlls..", ".swwwwllls.", "sSSSyoSSSSs", ".slllgggks.", "..sllggks..", "...slgks...", "....sks....", ".....s....."],
+        ["roadster"] = ["...........", "...........", ".....ww....", "..s.wKKw...", "..R.wwwwr..", ".rrrRwwrrr.", "rrrrrrrrrry", "RkkRRRRkkRR", ".ksk..ksk..", "..k....k...", "..........."],
+        ["rover"] = ["...........", "..sss...y..", "..KbS...s..", "...S.nNnN..", "..wwwwwNn..", ".sswwwwwSS.", "..S..S..S..", ".kk.kk.kk..", ".sk.sk.sk..", ".kk.kk.kk..", "..........."],
+        ["helicopter"] = [".....y.....", "....nNn....", ".wwwwSsss..", ".....S.....", "..sssSwwww.", ".....S.....", "...yoooO...", "...oKKoO...", "..s.s.s.s..", ".s..s.s..s.", "..........."],
+        ["dawn"] = ["...........", ".....s.....", "....sws....", ".Nn.yoO.Nn.", ".nNSoyOSnN.", ".Nn.yoO.Nn.", "....SSD....", ".....t.....", "....ttb....", ".....b.....", ".....B....."],
+        ["vesta"] = ["...........", "....llll...", "..llwlllg..", ".lwlllllgk.", ".lllglllgk.", ".llllllggk.", ".glllgggkk.", "..glcgkkk..", "...lcggk...", "...........", "..........."],
+        ["psyche"] = ["...........", "....sss....", "..sscwsS...", ".swccssSS..", ".sswysSSD..", "..sssoSSDD.", "..SssSSSDD.", "...SSSSDD..", "....SDDD...", "...........", "..........."],
+        ["pioneer"] = [".....w.....", "....s.S....", "..swwwwSS..", ".swwwllwSS.", "..sswwwSS..", "....SSS....", "....yoO....", "..SS.S.SS..", ".oS..S...S.", ".....y.....", "..........."],
+        ["lucy"] = ["...........", "...........", ".nNn...nNn.", "nNnNn.nNnNn", "NnSnNwNnSnN", "nNnNnynNnNn", ".nNn.o.nNn.", ".....S.....", "...........", "...........", "..........."],
+        ["pearls"] = [".cc........", ".cyo.......", "..oycc.....", "....cyo....", ".....oycc..", ".......cyo.", "........oyc", ".........oo", "...........", "...........", "..........."],
+        ["voyager"] = [".....w.....", "...s.w.S...", "..swwwwwS..", ".swwwllwwS.", "..sswwwSS..", "....SSS....", ".ss.yoO.sS.", "...soyOS...", "..kk...SS..", ".kk.....S..", "..........."],
+        ["cassini"] = [".....w.....", "...s.w.S...", "..swwwwSS..", "...sswSS...", "....yoO....", ".ssSoyOSsS.", "....yoO.S..", "....oyO....", "...SSSSS...", "....k.k....", "..........."],
+        ["chariklo"] = ["...........", "........yy.", "...lll...yo", "..lwllg..yo", ".lwllllgoo.", ".llllggyo..", "..lyyyoggk.", ".yoogggkk..", "yo..kkk....", ".yy........", "..........."],
+        ["newhorizons"] = [".....w.....", "....s.S....", "..swwwwSS..", ".swwwllwSS.", "..sswwSSS..", "....SS.....", "..yoyoyO...", ".yoyoyoOkk.", "..oyoyoOkk.", "...oOOO....", "..........."],
+        ["halley"] = ["...........", "..........y", "........yyo", "......yyoo.", "....yyooR..", "..ccyooR...", ".cwwcoR....", ".cwwcR.....", "..cc.......", "...........", "..........."],
+        ["eris"] = ["...........", "....ccw....", "..ccwwwl...", ".ccwwwwll..", ".cwwwwwlg..", ".wwwwwllg..", ".wwwwllgg..", "..wwllgg...", "...llgg.lg.", "........gk.", "..........."],
+        ["oumuamua"] = ["...........", "........ao.", ".......aoR.", "......arRR.", "....aarRR..", "...arrRq...", "..arrRRq...", ".arrRqq....", ".oRRq......", "..qq.......", "..........."],
     };
 
     static readonly ConcurrentDictionary<string, Sprite> Ready = new();
@@ -41,7 +56,7 @@ public static class Signs
     /// <summary>The picture of a stop of the route or of a meeting.</summary>
     public static Sprite Get(string key) => Ready.GetOrAdd(key, k =>
     {
-        if (Drawn.TryGetValue(k, out var rows)) return FromRows(rows, Palette);
+        if (Drawn.TryGetValue(k, out var rows)) return FromRows(rows, Pictures.Palette);
         var c = new Canvas(Size, Size);
         Bodies.Small(k, k == "saturn" ? 3 : 5)?.Invoke(c, Size / 2, Size / 2, 0);
         return new(Size, Size, c.Data);

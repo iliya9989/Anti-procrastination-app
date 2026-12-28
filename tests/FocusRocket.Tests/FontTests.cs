@@ -14,6 +14,7 @@ public class FontTests
         var theme = (ResourceDictionary)Application.LoadComponent(new Uri("/FocusRocket;component/ui/theme.xaml", UriKind.Relative));
         Assert.True(new Typeface((FontFamily)theme[key], FontStyles.Normal, FontWeight.FromOpenTypeWeight(weight), FontStretches.Normal).TryGetGlyphTypeface(out var glyphs));
         Assert.StartsWith(family, glyphs.Win32FamilyNames.Values.First()); Assert.Equal(weight, glyphs.Weight.ToOpenTypeWeight());
-        foreach (char c in "0123456789:–Привет, ракета! Čeština ěščřžýáíé".Replace(" ", "")) Assert.True(glyphs.CharacterToGlyphMap.ContainsKey(c), $"{family} has no «{c}»");
+        foreach (char c in "0123456789:–Привет, ракета! АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя ÁČĎÉĚÍŇÓŘŠŤÚŮÝŽáčďéěíňóřšťúůýž «»„“”…×°".Replace(" ", "")) Assert.True(glyphs.CharacterToGlyphMap.ContainsKey(c), $"{family} has no «{c}»");
+        string Shape(char c) => glyphs.GetGlyphOutline(glyphs.CharacterToGlyphMap[c], 100, 100).ToString(System.Globalization.CultureInfo.InvariantCulture); Assert.NotEqual(Shape('2'), Shape('Z')); // in the original pixel font they are the same, see design/add-letters.py
     }
 }

@@ -25,7 +25,8 @@ static class Bodies
         JupiterColours = [Ramp("#3d2330 #8a6257 #cfa67d #f3dcb2 #fffaea"), Ramp("#331a28 #6e3a37 #a4603f #cf8c58 #eeb983"), Ramp("#3a1420 #8a2f2c #c94c34 #ea7648 #ffa873")],
         UranusColours = [Ramp("#14323c #2f6f7c #63aeb4 #a5dcd8 #e2f7ef")], NeptuneColours = [Ramp("#141a44 #27418c #3f6ecb #7ba6ee #cfe4ff")],
         PlutoColours = [Ramp("#2a1d24 #6a4f4b #a98a74 #d9bf9f #f6e9d0"), Ramp("#1c1016 #41262a #6b3f38 #8f5c4a #b17f62"), Ramp("#5a4a52 #a8979a #dfd3c9 #f7f0e6 #ffffff")];
-    static readonly uint[] StoneColours = Ramp("#1d1420 #43353d #77635f #ab9381 #dcc6a4 #fff3da"), RedStar = Ramp("#3a0f14 #7d1f1f #c4412f #ff8a4f #ffe0a0 #ffffff"), SunColours = Ramp("#4a3420 #a8743a #ffd27a #fff6d0 #ffffff");
+    static readonly uint[] StoneColours = Ramp("#1d1420 #43353d #77635f #ab9381 #dcc6a4 #fff3da"), RedStar = Ramp("#3a0f14 #7d1f1f #c4412f #ff8a4f #ffe0a0 #ffffff");
+    public static readonly uint[] SunColours = Ramp("#4a3420 #a8743a #ffd27a #fff6d0 #ffffff");
     static readonly uint RingBright = Rgb("#f7d9a0"), RingInner = Rgb("#a8745f"), RingOuter = Rgb("#c99a70");
 
     // ---- planets ----
@@ -135,15 +136,18 @@ static class Bodies
     }
 
     /// <summary>A stone is no ball: its outline comes from smooth noise, and a crater is a pit whose far wall catches the light.</summary>
-    static Sprite Rock(int r, int seed)
+    /// <param name="colours">Of another stone: ice or metal.</param>
+    /// <param name="flat">1 is as wide as high.</param>
+    public static Sprite Rock(int r, int seed, uint[]? colours = null, double? flat = null)
     {
+        colours ??= StoneColours; flat ??= .74 + Hash(seed, 3, 4) * .16;
         int n = 2 * r + 1;
         var d = new uint[n * n];
-        double L = Math.Sqrt(Light.Sum(v => v * v)), turn = Hash(seed, 1, 2) * 3.14, flat = .74 + Hash(seed, 3, 4) * .16, ct = Math.Cos(turn), st = Math.Sin(turn);
+        double L = Math.Sqrt(Light.Sum(v => v * v)), turn = Hash(seed, 1, 2) * 3.14, ct = Math.Cos(turn), st = Math.Sin(turn);
         var pits = Enumerable.Range(0, r < 5 ? 0 : 5 + r / 5).Select(i => { double a = Hash(i, seed, 5) * 6.283, q = Math.Sqrt(Hash(i, seed, 6)) * .8; return (X: Math.Cos(a) * q, Y: Math.Sin(a) * q, R: Math.Max(1.6 / r, .07 + Math.Pow(Hash(i, seed, 7), 3) * .26)); }).ToArray();
         for (int j = -r; j <= r; j++) for (int i = -r; i <= r; i++)
         {
-            double x = i / (r + .5), y = j / (r + .5), u = x * ct + y * st, v = (y * ct - x * st) / flat, a = Math.Atan2(v, u), q = Math.Sqrt(u * u + v * v);
+            double x = i / (r + .5), y = j / (r + .5), u = x * ct + y * st, v = (y * ct - x * st) / flat.Value, a = Math.Atan2(v, u), q = Math.Sqrt(u * u + v * v);
             double edge = Math.Min(1, .86 + .5 * (Clouds(Math.Cos(a) * 1.4 + 9, Math.Sin(a) * 1.4 + 9, seed, 3) - .5));
             if (q >= edge) continue;
             double l = (x / edge * Light[0] + y / edge * Light[1] + Math.Sqrt(1 - q * q / (edge * edge)) * Light[2]) / L, pit = 0;
@@ -152,7 +156,7 @@ static class Bodies
                 double dx = x - p.X, dy = y - p.Y, k = Math.Sqrt(dx * dx + dy * dy) / p.R;
                 if (k < 1) pit -= (dx * Light[0] + dy * Light[1]) / p.R * .34 + .05; else if (k < 1.3) pit += .07;
             }
-            d[(j + r) * n + i + r] = Pick(StoneColours, l * .95 + (l > 0 ? (Clouds(u * 4 + 20, v * 4 + 20, seed + 3, 4) - .5) * .5 + pit : 0), i + r, j + r, .8);
+            d[(j + r) * n + i + r] = Pick(colours, l * .95 + (l > 0 ? (Clouds(u * 4 + 20, v * 4 + 20, seed + 3, 4) - .5) * .5 + pit : 0), i + r, j + r, .8);
         }
         return new(n, n, d);
     }
@@ -172,7 +176,7 @@ static class Bodies
     // ---- stars ----
 
     /// <summary>A star with a trembling glow.</summary>
-    static Body Star(int r, uint[] colours) => (b, X, Y, t) =>
+    public static Body Star(int r, uint[] colours) => (b, X, Y, t) =>
     {
         int far = r * 4 + 2;
         for (int y = -far; y <= far; y++) for (int x = -far; x <= far; x++)

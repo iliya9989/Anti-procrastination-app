@@ -70,5 +70,7 @@ sealed class Hidden : IDisposable
         var b = All(Root).OfType<ButtonBase>().FirstOrDefault(x => Seen(x) && x.IsEnabled && NameOf(x) == name) ?? throw new Exception($"there is no button «{name}», but there are: {string.Join(" | ", Buttons)}");
         if (b is RadioButton r) r.IsChecked = true; else { if (b is CheckBox c) c.IsChecked = c.IsChecked != true; b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); } Layout();
     }
+    /// <summary>Chooses a language in the list that can be seen now.</summary>
+    public void Speak(string language) { var box = All(Root).OfType<LanguageBox>().First(Seen); box.SelectedItem = Language.All.First(l => l.Name == language); Layout(); }
     public void Type(string box, string text) { Named<TextBox>(box).Text = text; Layout(); }
 }
