@@ -30,11 +30,13 @@ T=FullyQualifiedName; all=0; bad=0; list=()
 quick=("kind!=screen&kind!=look&kind!=long&kind!=setup&$T!~Nothing_is_cut_off" "$T~Nothing_is_cut_off_in_Russian" "$T~Nothing_is_cut_off_in_English" "$T~Nothing_is_cut_off_in_Czech")
 screen=("$T~ScreenRulesTests.Check_" "$T~ScreenFlightTests&$T!~ScreenFlightTests.A_" "$T~ScreenFlightTests.A_" "$T~ScreenRulesTests&$T!~ScreenRulesTests.Check&$T!~never_late|$T~WatcherTests" "$T~ScreenRulesTests.Checks_"
   "$T~ScreenFailureTests" "$T~ScreenPagesTests" "$T~ScreenRandomTests" "$T~ScreenChromeMoreTests.O|$T~ScreenChromeMoreTests.The" "$T~ScreenChromeTests" "$T~ScreenChromeMoreTests&$T!~ScreenChromeMoreTests.O&$T!~ScreenChromeMoreTests.The")
+A=$T~ScreenAwardsTests # every achievement is earned in the real program
+awards=("$A.For_flights" "$A.For_rows|$A.For_comebacks" "$A.For_clean|$A.No_" "$A.For_days|$A.For_long" "$A.For_a_day" "$A.For_subjects|$A.For_eight" "$A.For_pomodoro|$A.For_special|$A.Far")
 case "$1" in
-  --) shift; part 20 -- "$*"; exit ;;
+  --) shift; part 30 -- "$*"; exit ;;
   quick) parts=("${quick[@]}") ;;
-  "") parts=("${quick[@]}" "${screen[@]}" "node tests/extension/run.mjs" "$T~.InstallerTests.A" "$T~.InstallerTests&$T!~.InstallerTests.A") ;; # the installer is checked as setup.sh has built it
-  *) parts=("$@"); all=19 ;; # their logs do not overwrite the logs of the whole run
+  "") parts=("${quick[@]}" "${screen[@]}" "${awards[@]}" "node tests/extension/run.mjs" "$T~.InstallerTests.A" "$T~.InstallerTests&$T!~.InstallerTests.A") ;; # the installer is checked as setup.sh has built it
+  *) parts=("$@"); all=29 ;; # their logs do not overwrite the logs of the whole run
 esac
 first=$((all + 1))
 for f in "${parts[@]}"; do

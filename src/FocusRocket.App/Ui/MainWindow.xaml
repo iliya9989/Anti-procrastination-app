@@ -14,7 +14,7 @@
       <Grid>
         <!-- Home -->
         <Grid x:Name="HomePage">
-          <Canvas><StackPanel x:Name="Goal" Width="160"><TextBlock x:Name="GoalName" HorizontalAlignment="Center" FontWeight="ExtraBold" /><TextBlock x:Name="GoalKm" HorizontalAlignment="Center" FontSize="15" Foreground="{StaticResource Soft}" /></StackPanel></Canvas>
+          <Canvas><StackPanel x:Name="Goal" Width="220"><TextBlock x:Name="GoalName" HorizontalAlignment="Center" FontWeight="ExtraBold" /><TextBlock x:Name="GoalKm" HorizontalAlignment="Center" FontSize="15" Foreground="{StaticResource Soft}" /></StackPanel></Canvas>
           <StackPanel Margin="28,12,28,0" HorizontalAlignment="Left" VerticalAlignment="Top">
             <TextBlock x:Name="WayTitle" Style="{StaticResource Head}" FontSize="50" AutomationProperties.AutomationId="WayTitle" />
             <TextBlock x:Name="WayKm" FontSize="20" FontWeight="Bold" Foreground="{StaticResource Gold}" Margin="0,6,0,0" AutomationProperties.AutomationId="WayKm" /><TextBlock x:Name="WayLeft" FontSize="17" Foreground="{StaticResource Soft}" />

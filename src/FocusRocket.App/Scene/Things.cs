@@ -26,7 +26,7 @@ sealed record Thing(string Key, int Leg, Func<Frame, (double X, double Y)> At, F
     /// <summary>When the thing is not the achievement itself: from the Moon the Earth can be seen.</summary>
     public Func<string>? Says { get; init; }
 
-    public string Tip => Says?.Invoke() ?? (Route.Meetings.FirstOrDefault(m => m.Key == Key) is { } m ? m.Name + "\n" + m.Fact : Awards.Focus.Contains(Key) ? Awards.Name(Key) + "\n" + Awards.About(Key) : Route.Stops.First(s => s.Key == Key) is var s ? Loc.T("home.open", s.Name, Texts.Round(s.Km)) : "");
+    public string Tip => Says?.Invoke() ?? (Awards.Focus.Contains(Key) ? Awards.Name(Key) + "\n" + Awards.About(Key) + "\n" + Awards.Fact(Key) : Route.Meetings.FirstOrDefault(m => m.Key == Key) is { } m ? m.Name + "\n" + m.Fact : Route.Stops.First(s => s.Key == Key) is var s ? Loc.T("home.open", s.Name, Texts.Round(s.Km)) + "\n" + s.Fact : "");
 }
 
 /// <summary>
@@ -37,7 +37,7 @@ static class Things
 {
     static readonly uint[] Northern = Ramp("#8a6aa8 #5fa79e #7fe0a8 #d8ffd0"), IceTail = Ramp("#2f5f86 #5f9fd8 #a9dcea #ffffff"), GoldTail = Ramp("#7a3a30 #d9703a #ffc46a #fff6d0"), Ion = Ramp("#ffffff #bfe9ff #5f9fd8 #2f62a0"),
         Metal = Ramp("#181726 #3d425a #6f7a96 #a9b4c8 #dfe6ee #ffffff"), Ice = Ramp("#16283c #33597a #6a9fbe #a8d8e2 #dcf6f2 #ffffff"), Dwarf = Ramp("#2a2230 #5b4d55 #93827f #c4b4a6 #ece1d0 #ffffff"),
-        Sulphur = Ramp("#3a2418 #8a5a22 #d9a23a #ffd76a #fff2b0 #ffffff"), Haze = Ramp("#3a1a14 #8a4522 #d98436 #f5b65a #ffe2a0 #fff3d0"), Ruddy = Ramp("#2a0f16 #5f2430 #a8463e #dd7a54 #ffb98a #ffe6c8"), Sea = Ramp("#15152e #1f4a78 #2f86b0 #7fd0e0 #ffffff");
+        Sulphur = Ramp("#3a2418 #8a5a22 #d9a23a #ffd76a #fff2b0 #ffffff"), Haze = Ramp("#3a1a14 #8a4522 #d98436 #f5b65a #ffe2a0 #fff3d0"), Ruddy = Ramp("#2a0f16 #5f2430 #a8463e #dd7a54 #ffb98a #ffe6c8"), Sea = Ramp("#15152e #1f4a78 #2f86b0 #7fd0e0 #ffffff"), Orange = Ramp("#3a140c #a8401c #f28238 #ffc46a #fff0c0 #ffffff");
     static readonly uint White = Rgb("#ffffff"), Cream = Rgb("#fff3df"), Lamp = Rgb("#ff6a4a"), Thread = Rgb("#6a5670"), Ring = Rgb("#ffd27a"), RingDark = Rgb("#a85f2e"), Bubble = Rgb("#7f9fe0");
 
     static Func<Frame, (double, double)> At(double x, double y) => f => (f.W * x, f.H * y);
@@ -106,18 +106,62 @@ static class Things
         new("oumuamua", 5, At(.95, .66), _ => Tumbling(), 22, 22),
         new("proxima", 5, At(.815, .3), _ => Circling(null, Lump(3, 107, Ruddy, 1), 21, 7, 24)),
 
+        // ---- from the nearest star to Sirius ----
+        new("proxima", 6, f => f.Over(-22, 24), _ => Lump(4, 107, Ruddy, 1), 11, 11) { Says = () => Loc.T("thing.proximaB") },
+        new("alphacen", 6, At(.52, .66), _ => Deep.Pair(), 25, 15),
+        new("barnard", 6, At(.72, .7), _ => Deep.Swift(), 27, 15),
+        new("luhman", 6, At(.92, .6), _ => Deep.Dwarfs(), 25, 17),
+
+        // ---- from Sirius to TRAPPIST-1 ----
+        new("sirius", 7, f => f.Over(-24, 24), _ => Small(4), 11, 11) { Says = () => Loc.T("thing.siriusB") },
+        new("tauceti", 7, At(.5, .68), _ => Drawn("dish", .8, .4), 17, 18),
+        new("vega", 7, At(.72, .69), _ => Deep.Vega(), 25, 15),
+        new("arcturus", 7, At(.92, .67), _ => Deep.Ball(7, Orange), 21, 21),
+
+        // ---- from TRAPPIST-1 to the Pleiades ----
+        new("trappist", 8, At(.47, .56), _ => Deep.Row(), 37, 9),
+        new("glass", 8, At(.5, .7), _ => Deep.Glass(), 19, 17),
+        new("radio", 8, At(.665, .7), _ => Deep.Waves(), 27, 25),
+        new("canopus", 8, At(.8, .69), _ => Deep.Aim(), 21, 21),
+        new("polaris", 8, At(.94, .64), _ => Deep.Trails(), 27, 27),
+
+        // ---- from the Pleiades to the Orion Nebula ----
+        new("betelgeuse", 9, At(.53, .66), _ => Deep.Giant(), 25, 25),
+        new("rigel", 9, At(.75, .69), _ => Deep.Rays(), 23, 23),
+        new("horsehead", 9, At(.92, .65), _ => Deep.Horse(), 27, 23),
+
+        // ---- from the Orion Nebula to the centre of the Galaxy ----
+        new("crab", 10, At(.5, .67), _ => Deep.Crab(), 27, 21),
+        new("pillars", 10, At(.66, .7), _ => Deep.Columns(), 29, 23),
+        new("omega", 10, At(.82, .7), _ => Deep.Swarm(), 25, 25),
+        new("arecibo", 10, At(.95, .62), _ => Drawn("message", 1, .3), 11, 24),
+
+        // ---- from the centre of the Galaxy to Andromeda ----
+        new("center", 11, f => f.Over(-31, 24), f => { var (x, y) = f.Over(-31, 24); return Deep.Falling(f.X - x, f.Y - y); }, 11, 11) { Says = () => Loc.T("thing.sTwo") },
+        new("clouds", 11, At(.55, .67), _ => Deep.Neighbour(29, 19, 5, true), 29, 19),
+        new("loner", 11, At(.74, .69), _ => Deep.Wanderer(), 19, 11),
+        new("cousin", 11, At(.9, .66), _ => Deep.Neighbour(21, 15, 11, false), 21, 15),
+
+        // ---- from Andromeda to the edge of what can be seen ----
+        new("quasar", 12, At(.55, .66), _ => Deep.Quasar(), 23, 25),
+        new("web", 12, At(.74, .69), _ => Deep.Web(), 37, 23),
+        new("infants", 12, At(.92, .64), _ => Deep.Infants(), 27, 19),
+        new("edge", 12, At(.815, .3), f => Deep.Feast(f)),
+
         // ---- wherever the rocket is ----
-        .. Everywhere((.52, .47), (.5, .52), (.5, .51), (.73, .5), (.72, .5), (.395, .46)).Select(x => new Thing("first", x.Leg, At(x.X, x.Y), _ => Drawn("astronaut", 2, .7), 14, 15)),
-        .. Everywhere((.935, .57), (.595, .16), (.7, .46), (.585, .14), (.595, .16), (.93, .53)).Select(x => new Thing("clean", x.Leg, At(x.X, x.Y), _ => Twinkle(), 13, 13)),
-        .. Everywhere((.6, .14), (.5, .13), (.935, .5), (.5, .13), (.5, .13), (.53, .12)).Select(x => new Thing("five", x.Leg, At(x.X, x.Y), _ => Cassiopeia(x.Leg == 5), 36, 18) { Says = () => Loc.T("award.five") + "\n" + Loc.T(x.Leg == 5 ? "thing.six" : "thing.five") }),
+        .. Everywhere((.52, .47), (.5, .52), (.5, .51), (.73, .5), (.72, .5), (.395, .46), (.45, .5), (.43, .48), (.66, .5), (.42, .5), (.7, .5), (.5, .5), (.5, .47)).Select(x => new Thing("first", x.Leg, At(x.X, x.Y), Gifts.All["first"].Make, 14, 15)),
+        .. Everywhere((.935, .57), (.595, .16), (.7, .46), (.585, .14), (.595, .16), (.93, .53), (.6, .16), (.68, .16), (.6, .16), (.71, .15), (.7, .15), (.71, .15), (.72, .15)).Select(x => new Thing("clean", x.Leg, At(x.X, x.Y), Gifts.All["clean"].Make, 13, 13)),
+        .. Everywhere((.6, .14), (.5, .13), (.935, .5), (.5, .13), (.5, .13), (.53, .12), (.5, .13), (.56, .13), (.5, .13), (.93, .47), (.93, .47), (.93, .47), (.93, .47)).Select(x => new Thing("five", x.Leg, At(x.X, x.Y), x.Leg == 5 ? _ => Cassiopeia() : Gifts.All["five"].Make, 36, 18) { Says = x.Leg == 5 ? () => Loc.T("award.five") + "\n" + Loc.T("award.fiveText") + "\n" + Loc.T("thing.six") : null }),
     ];
+
+    static Body Small(int r) => (b, x, y, t) => Deep.Spark(b, x, y, r, t, White, Rgb("#bfe4ff"));
 
     static IEnumerable<(int Leg, double X, double Y)> Everywhere(params (double X, double Y)[] places) => places.Select((p, leg) => (leg, p.X, p.Y));
 
     // ---- what they are made of ----
 
     /// <summary>A drawing that hangs in its place and sways a little. Its lamps blink in turn.</summary>
-    static Body Drawn(string name, double sway, double pace, params (int X, int Y)[] lamps)
+    internal static Body Drawn(string name, double sway, double pace, params (int X, int Y)[] lamps)
     {
         var s = Pictures.Get(name);
         double phase = name.Sum(c => c); // so that they do not sway all together
@@ -343,28 +387,10 @@ static class Things
         }
     };
 
-    // ---- wherever the rocket is ----
-
-    /// <summary>One star brighter than the others.</summary>
-    static Body Twinkle() => (b, X, Y, t) =>
+    /// <summary>From the nearest star Cassiopeia looks the same, only the Sun joins its five stars as the sixth one.</summary>
+    static Body Cassiopeia()
     {
-        double k = 4.2 + 1.6 * Math.Sin(t * 1.3);
-        for (int i = -6; i <= 6; i++) { int d = Math.Abs(i); if (d > k) continue; uint colour = d < 2 ? White : d < 4 ? Cream : Ring; b.Set(X + i, Y, colour); b.Set(X, Y + i, colour); if (d <= k * .35) { b.Set(X + i, Y + i, Cream); b.Set(X + i, Y - i, Cream); } }
-    };
-
-    /// <summary>The five stars of Cassiopeia at their real places. From the nearest star they look the same, only the Sun joins them as the sixth one.</summary>
-    static Body Cassiopeia(bool far)
-    {
-        var stars = new List<(double X, double Y)> { (12, 6), (4, 12), (0, 2.6), (-7, 3.6), (-15, -4) };
-        if (far) stars.Add((-26, 2.2));
-        return (b, X, Y, t) =>
-        {
-            for (int i = 1; i < 5; i++) { var (p, q) = (stars[i - 1], stars[i]); double n = Math.Max(Math.Abs(p.X - q.X), Math.Abs(p.Y - q.Y)); for (double k = 2; k < n - 1; k += 2) b.Set(X + p.X + (q.X - p.X) * k / n, Y - 4 + p.Y + (q.Y - p.Y) * k / n, Thread); }
-            for (int i = 0; i < stars.Count; i++)
-            {
-                double x = X + stars[i].X, y = Y - 4 + stars[i].Y; uint colour = i == 5 ? Ring : Cream;
-                b.Set(x, y, i == 5 ? Ring : White); if (Math.Sin(t * 1.7 + i * 2) > -.4) { b.Set(x + 1, y, colour); b.Set(x - 1, y, colour); b.Set(x, y + 1, colour); b.Set(x, y - 1, colour); }
-            }
-        };
+        var five = Gifts.All["five"].Make(default);
+        return (b, x, y, t) => { five(b, x, y, t); Deep.Spark(b, x - 26, y - 2, 1, t, Ring, Ring); b.Set(x - 26, y - 2, Ring); };
     }
 }

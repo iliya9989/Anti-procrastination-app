@@ -4,7 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <Version>1.0.3</Version>
+    <Version>1.0.4</Version>
     <Product>Focus Rocket</Product>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- The program goes to friends, so it must not tell from which folder it comes. The numbers of lines stay in it: errors.log needs them -->

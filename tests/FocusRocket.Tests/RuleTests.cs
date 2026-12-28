@@ -170,7 +170,7 @@ public class CompositeTests
 public class RouteTests
 {
     [Fact] public void Halfway_from_the_station_to_the_Moon() { var p = Route.At(135); Assert.Equal(192_200, p.Km, 3); Assert.Equal("Луна", p.Next!.Name); Assert.Equal(75, p.PointsLeft); Assert.Equal("1 ч 15 мин", Texts.Duration(p.PointsLeft).Replace('\u00A0', ' ')); }
-    [Fact] public void Points_go_on_after_the_last_stop() { var p = Route.At(20_000); Assert.Null(p.Next); Assert.Equal("Проксима Центавра", p.Last.Name); Assert.Equal("4,2 светового года", Texts.Distance(p.Km).Replace('\u00A0', ' ')); }
+    [Fact] public void Points_go_on_after_the_last_stop() { var p = Route.At(80_000); Assert.Null(p.Next); Assert.Equal("Край видимой Вселенной", p.Last.Name); Assert.Equal("46,0 млрд световых лет", Texts.Distance(p.Km).Replace('\u00A0', ' ')); p = Route.At(20_000); Assert.Equal(("Проксима Центавра", "Сириус"), (p.Last.Name, p.Next!.Name)); }
     [Fact] public void Forecast_tells_what_the_flight_will_bring() { Assert.Equal("После 50 минут полёта: 320 067 км от Земли. До Луны останется 25 мин.", Route.Forecast(135, 50).Replace('\u00A0', ' ')); Assert.Equal("За 90 минут долетишь до Луны.", Route.Forecast(135, 90)); }
     [Theory] [InlineData(1, "1 программа")] [InlineData(3, "3 программы")] [InlineData(5, "5 программ")] [InlineData(11, "11 программ")] [InlineData(21, "21 программа")] [InlineData(112, "112 программ")] public void Word_forms(int n, string want) => Assert.Equal(want, Loc.N("count.apps", n));
     [Theory] [InlineData(0, "0:00")] [InlineData(59.2, "1:00")] [InlineData(3000, "50:00")] [InlineData(5400, "1:30:00")] public void Clock(double s, string want) => Assert.Equal(want, Texts.Clock(TimeSpan.FromSeconds(s)));

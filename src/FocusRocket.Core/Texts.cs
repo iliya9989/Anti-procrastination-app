@@ -13,7 +13,7 @@ public static class Texts
         km < 1e6 ? Loc.T("km.plain", Math.Round(km).ToString("N0", Loc.Now.Culture))
         : km < 1e9 ? Loc.T("km.million", (km / 1e6).ToString("0.0", Loc.Now.Culture))
         : km < 1e13 ? Loc.T("km.billion", (km / 1e9).ToString("0.0", Loc.Now.Culture))
-        : Loc.T("km.light", (km / 9.4607e12).ToString("0.0", Loc.Now.Culture));
+        : Light(km / Route.LightYear, false);
 
     /// <summary>Time of study where there is little room: from two hours on the minutes do not matter.</summary>
     public static string Hours(double minutes) => minutes >= 120 ? Loc.T("time.h", (int)Math.Round(minutes / 60)) : Duration(minutes);
@@ -36,7 +36,18 @@ public static class Texts
         km < 1e6 ? Loc.T("km.plain", km.ToString("N0", Loc.Now.Culture))
         : km < 1e9 ? Loc.T("km.million", (km / 1e6).ToString("0.#", Loc.Now.Culture))
         : km < 1e13 ? Loc.T("km.billion", (km / 1e9).ToString("0.#", Loc.Now.Culture))
-        : Loc.T("km.light", (km / 9.4607e12).ToString("0.#", Loc.Now.Culture));
+        : Light(km / Route.LightYear, true);
+
+    /// <summary>«4,2 светового года», «41 световой год», «2,5 млн световых лет».</summary>
+    /// <param name="round">For the signs of the places: a whole number has no tenths, and nobody measures so far to the last digit.</param>
+    static string Light(double years, bool round)
+    {
+        string Some(double v) => v.ToString(round ? "0.#" : "0.0", Loc.Now.Culture);
+        if (years >= 1e9) return Loc.T("km.lightBillion", Some(years / 1e9));
+        if (years >= 1e6) return Loc.T("km.lightMillion", Some(years / 1e6));
+        double step = round && years >= 1000 ? Math.Pow(10, Math.Floor(Math.Log10(years)) - 2) : 1; int whole = (int)(Math.Round(years / step) * step);
+        return years >= 100 || round && Math.Abs(years - whole) < .05 ? Loc.N("km.lights", whole, whole.ToString("N0", Loc.Now.Culture)) : Loc.T("km.light", Some(years));
+    }
 
     /// <summary>Points are kept exactly and rounded down only on screen.</summary>
     public static string Points(double points) => (Math.Floor(points * 10 + 1e-6) / 10).ToString("0.#", Loc.Now.Culture);

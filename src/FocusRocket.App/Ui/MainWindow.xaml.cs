@@ -57,6 +57,7 @@ public partial class MainWindow : Window
     List<Rule> _permits = [];
     FlightResult? _result;
     int _rounds = 4, _tries;
+    double _points; // where the rocket is in the picture
     bool _own, _ready, _switching, _saves;
     (Size Full, Size Given)? _shrunk; // the window had to shrink for a small screen: the size it had before and the size it got
     Action<string?>? _answer;
@@ -80,7 +81,10 @@ public partial class MainWindow : Window
         Closing += (_, _) => { Rename(); RememberPlace(); };
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnScreens;
         Closed += (_, _) => Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnScreens;
-        HomePage.SizeChanged += (_, _) => { PlaceGoal(); PlaceHints(); };
+        HomePage.SizeChanged += (_, _) => { PlaceGoal(); FitTitle(); PlaceHints(); };
+        Dock.SizeChanged += (_, _) => Space.Panel = Dock.ActualHeight + Dock.Margin.Bottom;
+        Space.Arranged += PlaceHints;
+        Closed += (_, _) => Space.Arranged -= PlaceHints;
         _checking.Tick += (_, _) => RefreshCheck();
         SettingsPage.Connect(c, Ask);
         SettingsPage.DataReplaced += OnDataReplaced;
@@ -97,6 +101,7 @@ public partial class MainWindow : Window
         _ready = true;
         LoadSubjects();
         ShowHome();
+        Space.Fresh = c.Store.News; // a new version knows more achievements, and the flights so far may have earned some
         // Those who have already flown know everything, even if they have never seen it
         if (c.Store.Setting("tour") != "done" && c.Store.FlightCount() == 0 && c.Unfinished() is null) Tour.Begin();
     }
@@ -195,24 +200,37 @@ public partial class MainWindow : Window
 
     void ShowHome()
     {
+        if (ResultPage.Visibility == Visibility.Visible) Space.Fresh = Space.Fresh; // under the result they could hardly be seen, so now they sparkle once more
         Show(HomePage);
         Dock.Visibility = Nav.Visibility = Goal.Visibility = Visibility.Visible;
         double points = _c.Store.Points();
         var at = Route.At(points);
         WayTitle.Text = at.Next is null ? Loc.T("home.wayDone") : Loc.T("home.way", at.Next.To);
+        FitTitle();
         WayKm.Text = Loc.T("home.km", Texts.Distance(at.Km));
         WayLeft.Text = at.Next is null ? Loc.T("home.total", Texts.Points(points)) : Loc.T("home.left", at.Next.Of, Texts.Duration(at.PointsLeft));
         RefreshPlan();
     }
 
+    /// <summary>The names of far places are long, and the title may not lie over the place itself.</summary>
+    void FitTitle()
+    {
+        const double full = 50, smallest = 32, left = 28;
+        double Wide(double size) { WayTitle.FontSize = size; WayTitle.Measure(new(double.PositiveInfinity, double.PositiveInfinity)); return WayTitle.DesiredSize.Width; }
+        double room = Space.GoalLeft - left - 10, wide = Wide(full);
+        if (room > 0 && wide > room) wide = Wide(Math.Max(smallest, Math.Floor(full * room / wide)));
+        Space.Title = left + wide;
+    }
+
     void SetScene(double points, double? planned)
     {
+        _points = points;
         var (leg, position) = Legs.At(points);
         var goal = Legs.Goal(leg);
         Skin.Use(leg);
         PaintTitle();
         Space.Leg = leg; Space.Position = position; Space.Ghost = planned is { } after ? Legs.Ghost(leg, after) : position; Space.Marks = Legs.Marks(leg, points);
-        Space.Earned = Route.Passed(points).Concat(_c.Store.Awards().Select(a => a.Code)).ToHashSet();
+        Space.Earned = [.. Route.Passed(points), .. _c.Store.Awards().Select(a => a.Code)];
         GoalName.Text = goal.Name; GoalKm.Text = goal.Key == "moon" ? Loc.T("home.moonKm") : Texts.Round(goal.Km);
         PlaceHints();
     }
@@ -231,26 +249,26 @@ public partial class MainWindow : Window
     {
         const double size = Signs.Radius * 8 + 4;
         Hints.Children.Clear();
-        double points = _c.Store.Points();
         foreach (var m in Space.Marks)
         {
-            string text = m.Open ? Loc.T("home.open", m.Name, Texts.Round(Route.At(m.Points).Km)) : Loc.T("home.closed", Texts.Duration(m.Points - points));
+            string text = m.Open ? Loc.T("home.open", m.Name, Texts.Round(Route.At(m.Points).Km)) + "\n" + Loc.T("fact." + m.Key) : Loc.T("home.closed", Texts.Duration(m.Points - _points));
             var hint = new Border { Width = size, Height = size, CornerRadius = new(size / 2), Background = Brushes.Transparent, ToolTip = text, Tag = m };
             ToolTipService.SetInitialShowDelay(hint, 150);
             var at = Space.PointOf(m.Position);
             Canvas.SetLeft(hint, at.X - size / 2); Canvas.SetTop(hint, at.Y - size / 2);
             Hints.Children.Add(hint);
         }
-        foreach (var (what, middle, room) in Space.Standing())
+        foreach (var (tip, middle, room) in Space.Standing())
         {
-            var hint = new Border { Width = room.Width, Height = room.Height, Background = Brushes.Transparent, ToolTip = what.Tip };
+            var hint = new Border { Width = room.Width, Height = room.Height, Background = Brushes.Transparent, ToolTip = tip() };
+            hint.ToolTipOpening += (_, _) => hint.ToolTip = tip();
             ToolTipService.SetInitialShowDelay(hint, 150);
             Canvas.SetLeft(hint, middle.X - room.Width / 2); Canvas.SetTop(hint, middle.Y - room.Height / 2);
             Hints.Children.Insert(0, hint); // the checkpoints are more important
         }
     }
 
-    void PlaceGoal() { Canvas.SetLeft(Goal, HomePage.ActualWidth * .815 - 80); Canvas.SetTop(Goal, Math.Max(0, ActualHeight * .47 - 66)); }
+    void PlaceGoal() { Canvas.SetLeft(Goal, HomePage.ActualWidth * .815 - Goal.Width / 2); Canvas.SetTop(Goal, Math.Max(0, ActualHeight * .47 - 66)); }
 
     void RefreshPlan()
     {

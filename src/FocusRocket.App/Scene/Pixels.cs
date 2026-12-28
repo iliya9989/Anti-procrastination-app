@@ -80,6 +80,12 @@ static class Pixels
             for (int i = 0; i < shift.Length; i++) Shift[i] = (sbyte)shift[i] / 100f;
         }
 
+        /// <summary>A map that is counted and not read: the place comes in radians.</summary>
+        public Surface(Func<double, double, (byte Material, double Shift)> at) => Parallel.For(0, TextureHeight, y =>
+        {
+            for (int x = 0; x < TextureWidth; x++) { var (what, shift) = at((x + .5) / TextureWidth * 2 * Math.PI, (.5 - (y + .5) / TextureHeight) * Math.PI); Material[y * TextureWidth + x] = what; Shift[y * TextureWidth + x] = (float)shift; }
+        });
+
         /// <summary>What is at this place: longitude from -180 to 180, latitude from -90 to 90.</summary>
         public int At(double longitude, double latitude) => Material[Math.Min(TextureHeight - 1, (int)((90 - latitude) / 180 * TextureHeight)) * TextureWidth + ((int)Math.Floor((longitude + 180) / 360 * TextureWidth) & TextureWidth - 1)];
     }

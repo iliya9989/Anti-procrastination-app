@@ -21,6 +21,8 @@ public sealed class Store : IDisposable
 
     public string Folder { get; }
     public Restored? Restored { get; }
+    /// <summary>The achievements that were given when the file was opened: this version knows them, and the one before did not.</summary>
+    public IReadOnlySet<string> News { get; private set; } = new HashSet<string>();
     public static string DefaultFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FocusRocket");
 
     /// <param name="language">For new data: the language of the interface and of the first list. By default the one the installer was used in, or that of Windows.</param>
@@ -43,7 +45,7 @@ public sealed class Store : IDisposable
         if (version == 0) Create(language ?? Loc.ForNewPerson(AppContext.BaseDirectory));
         else if (version < SchemaVersion) Upgrade(version);
         if (Setting("trials") is null) SetSetting("trials", (FlightCount() + MoreTrials).ToString()); // data from before release 0.1.3: more trial flights while the program is being tested
-        Reward(); // the first start after release 0.1: the flights so far bring their achievements
+        News = Reward().Select(a => a.Code).ToHashSet(); // a new version may know more achievements: the flights so far bring them, with their own dates
     }
 
     /// <summary>Opens the file and makes sure it can be read to the end. Null when it is damaged.</summary>
@@ -218,7 +220,7 @@ public sealed class Store : IDisposable
     {
         try
         {
-            var earned = Core.Awards.From(Many("SELECT id, ended_at, arrived, warnings, points FROM flights ORDER BY started_at, ended_at", r => new Flown(r.GetString(0), Time(r.GetString(1)), r.GetInt64(2) != 0, (int)r.GetInt64(3), r.GetDouble(4))));
+            var earned = Core.Awards.From(Flown());
             if (earned.Count == One<long>("SELECT count(*) FROM achievements")) return [];
             using var t = _db.BeginTransaction();
             var fresh = earned.Where(a => Run("INSERT OR IGNORE INTO achievements VALUES($c, $a, $f)", ("$c", a.Code), ("$a", a.At.ToString("O")), ("$f", a.Flight)) > 0).ToList();
@@ -228,7 +230,23 @@ public sealed class Store : IDisposable
         catch (SqliteException) { return []; }
     }
 
-    public List<Award> Awards() => Many("SELECT code, at, flight_id FROM achievements ORDER BY at", r => new Award(r.GetString(0), Time(r.GetString(1)), r.GetString(2)));
+    /// <summary>All flights, from the first to the last, as the achievements see them.</summary>
+    List<Flown> Flown()
+    {
+        var days = Many("SELECT flight_id, day, seconds / 60 FROM study_days ORDER BY day", r => (Flight: r.GetString(0), Day: DateOnly.Parse(r.GetString(1), CultureInfo.InvariantCulture), Minutes: r.GetDouble(2))).ToLookup(x => x.Flight, x => (x.Day, x.Minutes));
+        return Many("SELECT id, started_at, ended_at, arrived, warnings, points, studied_s / 60, rounds, subject_id FROM flights ORDER BY started_at, ended_at",
+            r => new Flown(r.GetString(0), Time(r.GetString(1)), Time(r.GetString(2)), r.GetInt64(3) != 0, (int)r.GetInt64(4), r.GetDouble(5), r.GetDouble(6), (int)r.GetInt64(7), r.GetInt64(8), [.. days[r.GetString(0)]]));
+    }
+
+    /// <summary>Where every count of the achievements stands now.</summary>
+    public Tally Counts() => Core.Awards.Follow(Flown()).Counts;
+
+    /// <summary>From the first to the last. Those that came with the same flight stand in the order of the page.</summary>
+    public List<Award> Awards()
+    {
+        var order = Core.Awards.Places.Concat(Core.Awards.Focus).Select((code, i) => (code, i)).ToDictionary(x => x.code, x => x.i);
+        return [.. Many("SELECT code, at, flight_id FROM achievements", r => new Award(r.GetString(0), Time(r.GetString(1)), r.GetString(2))).Where(a => order.ContainsKey(a.Code)).OrderBy(a => a.At).ThenBy(a => order[a.Code])];
+    }
 
     static DateTimeOffset Time(string s) => DateTimeOffset.Parse(s, CultureInfo.InvariantCulture);
 

@@ -22,10 +22,13 @@ public class PagesTests
 
     [Fact] public void Achievements_show_what_is_reached_and_how_much_is_left() => On("awards", h =>
     {
-        var t = Texts(h); Assert.Contains("Следующая точка: Луна. Осталось 1 ч 50 мин учёбы.", t); string today = Core.Texts.Day(DateTimeOffset.Now); Assert.Equal(2, t.Count(x => x == today)); Assert.Contains("ещё 1 ч 50 мин", t); Assert.Contains("Спутники связи", t); Assert.DoesNotContain("Комета", t); Assert.Equal(3, t.Count(x => x == "Получена " + today)); Assert.Equal(1, t.Count(x => x == "Пока нет")); // the first flight, a clean one and a comeback, but not five in a row
+        var t = Texts(h); Assert.Contains("Следующая точка: Луна. Осталось 1 ч 50 мин учёбы.", t); string today = Core.Texts.Day(DateTimeOffset.Now); Assert.Equal(2, t.Count(x => x == today)); Assert.Contains("ещё 1 ч 50 мин", t); Assert.Contains("Спутники связи", t); Assert.DoesNotContain("Комета", t);
+        int luck = h.Store.Awards().Count(a => a.Code is "lark" or "guitar" or "newYear" or "cosmonautics" or "smallStep" or "sputnik"); /* it depends on the day of this check */ Assert.Equal(4 + luck, t.Count(x => x == "Получена " + today)); /* the first flight, a clean one, a long one and a comeback */ Assert.Equal(15 - luck, t.Count(x => x == "Пока нет")); Assert.Contains($"Открыто {6 + luck} из 67", t);
+        foreach (string text in new[] { "За концентрацию", "Полёты", "1 из 10", "Без отвлечений", "1 из 6", "Время", "1 из 13", "Помодоро", "0 из 5", "Предметы", "Особые случаи", $"{1 + luck} из 9", "3 из 57".Replace("3", Route.Meetings.Count(m => m.Points <= h.Store.Points()).ToString()), "Сейчас 1 из 10", "Сейчас 1 ч 40 мин из 1 ч 48 мин", "Сейчас 1 ч 40 мин из 8 ч", "Сейчас 1 ч 40 мин из 10 ч", "Сейчас 1 из 3", "10 полётов без предупреждений" }) Assert.Contains(text, t);
+        var gifts = Hidden.All(h.Root).OfType<GiftView>().ToList(); Assert.Equal(48, gifts.Count); Assert.Equal(2, Hidden.All(h.Root).OfType<RouteMapView>().Count()); // what is not earned yet is a shadow of one colour
     }, s => { Fly(s, 0, 1, false); Fly(s, 100); });
 
-    [Fact] public void A_new_person_sees_the_whole_route_as_question_marks() => On("awards", h => { var t = Texts(h); Assert.Contains("Следующая точка: Край космоса. Осталось 25 мин учёбы.", t); Assert.Equal(4, t.Count(x => x == "Пока нет")); Assert.All(Route.Meetings, m => Assert.DoesNotContain(m.Name, t)); Assert.Equal(34, Hidden.All(h.Root).OfType<SignView>().Count(v => !v.Open)); });
+    [Fact] public void A_new_person_sees_the_whole_route_as_question_marks() => On("awards", h => { var t = Texts(h); Assert.Contains("Следующая точка: Край космоса. Осталось 25 мин учёбы.", t); Assert.Equal(48, t.Count(x => x == "Пока нет")); Assert.Contains("Открыто 0 из 67", t); Assert.All(Route.Meetings, m => Assert.DoesNotContain(m.Name, t)); Assert.All(Route.Stops, s => Assert.Contains(s.Name, t)); Assert.Equal(57, Hidden.All(h.Root).OfType<SignView>().Count(v => !v.Open)); });
 
     [Fact] public void Statistics_of_this_week_the_last_one_and_all_the_time() => On("stats", h =>
     {
@@ -144,12 +147,33 @@ public class PagesTests
     [Fact] public void Colours_of_the_window_follow_the_route() { try { Hidden.Run(h => { Assert.Equal(3, Skin.Leg); Assert.Equal(System.Windows.Media.Color.FromRgb(0x0B, 0x18, 0x22), ((System.Windows.Media.SolidColorBrush)h.Window.FindResource("Panel")).Color); Assert.Contains("Юпитер", h.Texts); Assert.Contains("630 млн км", Texts(h)); Assert.Equal(7, h.Named<Canvas>("Hints").Children.OfType<Border>().Count(b => b.Tag is Mark)); }, s => Fly(s, 1500)); } finally { Hidden.Run(h => Assert.Equal(0, Skin.Leg)); } }
 
     static List<string> Tips(Hidden h, bool circles) => [.. h.Named<Canvas>("Hints").Children.OfType<Border>().Where(b => b.Tag is Mark == circles).Select(b => Plain((string)b.ToolTip))];
-    [Fact] public void Circles_on_the_path_tell_what_they_are() => Hidden.Run(h => Assert.Equal(["Край космоса\n100 км от Земли", "Неизвестная точка\nЕщё 30 мин учёбы", "Неизвестная точка\nЕщё 44 мин учёбы"], Tips(h, true).Take(3)), s => Fly(s, 30));
+    [Fact] public void Circles_on_the_path_tell_what_they_are() => Hidden.Run(h => Assert.Equal(["Край космоса\n100 км от Земли\nЗдесь проходит линия Кармана, 100 километров. Выше воздуха почти нет, и крылья не держат.", "Неизвестная точка\nЕщё 30 мин учёбы", "Неизвестная точка\nЕщё 44 мин учёбы"], Tips(h, true).Take(3)), s => Fly(s, 30));
 
-    /// <summary>What was earned stands on the main screen, and the mouse finds out what it is. After a flight the new things sparkle.</summary>
+    /// <summary>The scene is made aside, so its things come a moment later.</summary>
+    static void Ready(Hidden h, Func<List<string>, bool> tips, string what) => h.Until(() => tips(Tips(h, false)), what);
+
+    /// <summary>What was earned stands on the main screen, and the mouse finds out what it is.</summary>
     [Fact] public void Things_of_the_scene_follow_the_achievements() => Hidden.Run(h =>
     {
-        Assert.Equal(["Первый полёт\nПервый полёт, который дошёл до конца", "Чистый полёт\nПолёт без единого предупреждения"], Tips(h, false).Order()); var space = h.Named<PanoramaView>("Space"); Assert.Equal(["clean", "first", "space"], space.Earned.Order());
-        Fly(h.Store, 90); h.Invoke("ShowHome"); h.Layout(); var tips = Tips(h, false); Assert.Contains(tips, t => t.StartsWith("МКС")); Assert.Contains(tips, t => t.StartsWith("Телескоп «Чандра»\nОн видит")); Assert.DoesNotContain(tips, t => t.StartsWith("Черепахи")); h.Controller.ResetProgress(); h.Invoke("OnDataReplaced"); h.Click("Полёт"); Assert.Empty(Tips(h, false)); Assert.Empty(space.Earned);
+        Ready(h, t => t.Count(x => x.StartsWith("Первый полёт\nПервый полёт, который дошёл до конца\nВ 1965 году")) == 1 && t.Count(x => x.StartsWith("Чистый полёт\nПолёт без единого предупреждения\nНа всём небе")) == 1, "the first two things"); var space = h.Named<PanoramaView>("Space"); Assert.Equal(["clean", "first", "space"], space.Earned.Except(["lark", "guitar", "newYear", "cosmonautics", "smallStep", "sputnik"]).Distinct().Order());
+        Fly(h.Store, 90); h.Invoke("ShowHome"); h.Layout(); Ready(h, t => t.Exists(x => x.StartsWith("МКС\n400 км от Земли\nСтанция облетает")) && t.Exists(x => x.StartsWith("Телескоп «Чандра»\nОн видит")) && t.Exists(x => x.StartsWith("Дальний рейс\nЗавершённый полёт от полутора часов\nПолярная крачка")) && t.Exists(x => x.StartsWith("108 минут\n1 ч 48 мин учёбы за день\nКорабль «Восток»")), "what the second flight has brought"); Assert.DoesNotContain(Tips(h, false), t => t.StartsWith("Черепахи"));
+        h.Controller.ResetProgress(); h.Invoke("OnDataReplaced"); h.Click("Полёт"); Ready(h, t => t.Count == 0, "everything is gone"); Assert.Empty(space.Earned);
     }, s => Fly(s, 30));
+
+    /// <summary>When several things share a place, the text is about the one that is there at this moment.</summary>
+    [Fact] public void The_text_follows_what_stands_there_now() => Hidden.Run(h =>
+    {
+        Ready(h, t => t.Count >= 8, "the things"); var space = h.Named<PanoramaView>("Space"); var shared = space.Standing().ToList(); var fresh = typeof(PanoramaView).GetProperty("Fresh")!; var hints = h.Named<Canvas>("Hints").Children.OfType<Border>().Where(b => b.Tag is not Mark).ToList(); Assert.Equal(shared.Count, hints.Count);
+        var earned = h.Store.Awards().Select(a => a.Code).Where(Awards.Focus.Contains).ToList(); Assert.InRange(earned.Count, 40, 48); foreach (string code in earned.Where(c => Gifts.Station([c]) is null && Gifts.Grown(c, earned) == c))
+        {
+            space.Fresh = new HashSet<string> { code }; foreach (var hint in hints) hint.RaiseEvent((RoutedEventArgs)Activator.CreateInstance(typeof(ToolTipEventArgs), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, [true], null)!); Assert.True(hints.Exists(b => ((string)b.ToolTip).StartsWith(Awards.Name(code) + "\n")), code + " is not among\n" + string.Join("\n", hints.Select(b => ((string)b.ToolTip).Split('\n')[0])));
+        }
+    }, s => History.Write(s.Folder, Awards.Feats.SelectMany(f => { var (before, last) = History.Way(f); return before.Append(last); }).Select(f => f with { Points = .1 })));
+
+    /// <summary>A new version knows more achievements: what the flights so far have earned sparkles at the first start, and only then.</summary>
+    [Fact] public void New_achievements_for_old_flights_are_shown_at_the_first_start()
+    {
+        Hidden.Run(h => { Assert.Contains("pilot", h.Store.News); Assert.Equal(h.Store.News, h.Named<PanoramaView>("Space").Fresh); h.Click("Ачивки"); var t = Texts(h); Assert.Contains("Пилот", t); Assert.Contains("Получена " + Plain(Core.Texts.Day(History.Way(Awards.Feats.First(f => f.Code == "pilot")).Last.Ended)), t); }, s => { var (before, last) = History.Way(Awards.Feats.First(f => f.Code == "pilot")); History.Write(s.Folder, [.. before, last]); });
+        Hidden.Run(h => { Assert.Empty(h.Store.News); Assert.Empty(h.Named<PanoramaView>("Space").Fresh); }, s => Fly(s, 30));
+    }
 }

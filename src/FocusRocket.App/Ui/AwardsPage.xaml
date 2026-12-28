@@ -1,11 +1,12 @@
 <UserControl x:Class="FocusRocket.App.Ui.AwardsPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:scene="clr-namespace:FocusRocket.App.Scene" xmlns:ui="clr-namespace:FocusRocket.App.Ui">
   <Border Margin="28,16,28,28" Padding="22,18,10,18" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Edge}" BorderThickness="2" CornerRadius="18">
     <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="0,0,12,0">
-      <DockPanel Margin="0,0,0,12"><TextBlock Text="{ui:T award.route}" Style="{StaticResource Head}" FontSize="34" /><TextBlock x:Name="NextText" Style="{StaticResource SoftText}" VerticalAlignment="Bottom" Margin="20,0,0,5" AutomationProperties.AutomationId="NextText" /></DockPanel>
-      <Border Background="{DynamicResource Space}" CornerRadius="10" Padding="0,0,0,10"><StackPanel><scene:RouteMapView x:Name="Map" Height="116" /><UniformGrid x:Name="Places" Rows="1" /></StackPanel></Border>
-      <TextBlock Text="{ui:T award.meetings}" FontSize="19" FontWeight="ExtraBold" Margin="0,18,0,8" />
+      <DockPanel Margin="0,0,0,12"><TextBlock x:Name="TotalText" DockPanel.Dock="Right" FontSize="19" FontWeight="ExtraBold" Foreground="{StaticResource Gold}" VerticalAlignment="Bottom" Margin="20,0,0,4" AutomationProperties.AutomationId="TotalText" /><TextBlock Text="{ui:T award.route}" Style="{StaticResource Head}" FontSize="34" /><TextBlock x:Name="NextText" Style="{StaticResource SoftText}" VerticalAlignment="Bottom" Margin="20,0,0,5" AutomationProperties.AutomationId="NextText" /></DockPanel>
+      <!-- The route is long, so it goes in two lines -->
+      <Border Background="{DynamicResource Space}" CornerRadius="10" Padding="0,0,0,10"><StackPanel><scene:RouteMapView x:Name="Near" Height="108" /><UniformGrid x:Name="NearPlaces" Rows="1" /><scene:RouteMapView x:Name="Far" Height="108" Margin="0,6,0,0" /><UniformGrid x:Name="FarPlaces" Rows="1" /></StackPanel></Border>
+      <TextBlock Text="{ui:T award.focus}" Style="{StaticResource Head}" FontSize="28" Margin="0,22,0,0" />
+      <StackPanel x:Name="Groups" />
+      <DockPanel Margin="0,24,0,8"><TextBlock Text="{ui:T award.meetings}" Style="{StaticResource Head}" FontSize="28" /><TextBlock x:Name="MetText" Style="{StaticResource SoftText}" VerticalAlignment="Bottom" Margin="14,0,0,4" /></DockPanel>
       <UniformGrid x:Name="Meetings" Columns="12" />
-      <TextBlock Text="{ui:T award.focus}" FontSize="19" FontWeight="ExtraBold" Margin="0,16,0,8" />
-      <UniformGrid x:Name="FocusCards" Rows="1" Margin="-6,0" />
     </StackPanel></ScrollViewer></Border>
 </UserControl>

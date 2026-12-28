@@ -213,7 +213,7 @@ public sealed class InstallerTests : IDisposable
     [Fact] public void Versions_replace_each_other_in_both_directions()
     {
         if (!File.Exists(Outer("1.0.0"))) return; string Now() => FileVersionInfo.GetVersionInfo(Exe).FileVersion![..5]; Assert.Equal(0, Run(Outer("1.0.0"), $"--quiet {Where}")); Assert.Equal("1.0.0", Now()); using (var s = new Store(Data, "ru")) s.AddSubject("Fyzika", "comet"); Start(); foreach (var p in Mine) { p.Kill(); p.WaitForExit(3000); }
-        foreach (string version in new[] { "1.0.1", "", "1.0.0", "" }) { Assert.Equal(0, version == "" ? Run(Setup, $"--quiet {Places}") : Run(Outer(version), $"--quiet {Where}")); Assert.Equal(version == "" ? Version[..5] : version, Now()); Start(); Thread.Sleep(600); foreach (var p in Mine) { p.Kill(); p.WaitForExit(3000); } using var r = Record!; Assert.Equal(Now(), ((string)r.GetValue("DisplayVersion")!)[..5]); }
+        foreach (string version in new[] { "1.0.1", "", "1.0.3", "", "1.0.0", "" }) { Assert.Equal(0, version == "" ? Run(Setup, $"--quiet {Places}") : Run(Outer(version), $"--quiet {Where}")); Assert.Equal(version == "" ? Version[..5] : version, Now()); Start(); Thread.Sleep(600); foreach (var p in Mine) { p.Kill(); p.WaitForExit(3000); } using var r = Record!; Assert.Equal(Now(), ((string)r.GetValue("DisplayVersion")!)[..5]); }
         Assert.False(File.Exists(Path.Combine(Data, "errors.log"))); using (var s = new Store(Data)) Assert.Equal("Fyzika", s.Subjects()[1].Name); RunIn(Folder, Path.Combine(Folder, "Uninstall.exe"), $"--quiet {Where}"); AppDriver.Until(() => Record is null && !Directory.Exists(Folder), "it is removed", 20);
     }
 

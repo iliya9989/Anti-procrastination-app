@@ -13,7 +13,7 @@ public sealed class HistoryTests : IDisposable
     public void Dispose() { SqliteConnection.ClearAllPools(); if (Directory.Exists(_dir)) Directory.Delete(_dir, true); }
 
     static readonly DateTimeOffset Start = new(2026, 12, 27, 10, 0, 0, TimeSpan.FromHours(1));
-    static Flown F(double points, bool arrived = true, int warnings = 1, int hour = 0) => new(points + "-" + hour, Start.AddHours(hour), arrived, warnings, points);
+    static Flown F(double points, bool arrived = true, int warnings = 1, int hour = 0) => new(points + "-" + hour, Start.AddHours(hour), Start.AddHours(hour), arrived, warnings, points, 1, 1, 1, [(DateOnly.FromDateTime(Start.AddHours(hour).DateTime), 1)]);
     static string[] Codes(params Flown[] f) => [.. Awards.From(f).Select(a => a.Code)];
 
     // ---- achievements ----
@@ -21,7 +21,7 @@ public sealed class HistoryTests : IDisposable
     [Fact] public void Places_are_reached_by_the_sum_of_all_flights()
     {
         Assert.Empty(Codes()); Assert.Empty(Codes(F(24.9, false))); Assert.Equal(["space"], Codes(F(20, false), F(5, false))); Assert.Equal(["space", "iss", "first"], Codes(F(60))); Assert.Contains("iss", Codes(F(25), F(35))); Assert.Contains("iss", Codes([.. Enumerable.Range(0, 600).Select(i => F(.1, false, 0, i))])); // tenths do not add up exactly
-        Assert.Equal(Awards.Places.Concat(["first"]), Codes(F(20000))); var a = Awards.From([F(25, true, 1, 1), F(40, true, 1, 2), F(200, true, 1, 3)]); Assert.Equal([("space", 1), ("first", 1), ("iss", 2), ("moon", 3)], a.Select(x => (x.Code, (int)(x.At - Start).TotalHours)));
+        Assert.Equal(Awards.Places.Concat(["first"]), Codes(F(80000))); var a = Awards.From([F(25, true, 1, 1), F(40, true, 1, 2), F(200, true, 1, 3)]); Assert.Equal([("space", 1), ("first", 1), ("iss", 2), ("moon", 3)], a.Select(x => (x.Code, (int)(x.At - Start).TotalHours)));
     }
 
     [Fact] public void Four_achievements_for_the_way_of_flying()
@@ -33,14 +33,14 @@ public sealed class HistoryTests : IDisposable
 
     [Fact] public void A_flight_brings_its_achievements_once()
     {
-        using var s = New(); Assert.Empty(s.Awards()); Assert.Equal(["space", "first", "clean"], Fly(s, 30).Select(a => a.Code)); Assert.Empty(Fly(s, 10)); Assert.Equal(["iss"], Fly(s, 25).Select(a => a.Code)); Assert.Empty(Fly(s, 10, false)); Assert.Equal(["back"], Fly(s, 10).Select(a => a.Code)); Assert.Equal(5, s.Awards().Count);
+        using var s = New(); Assert.Empty(s.Awards()); Assert.Equal(["space", "first", "clean"], Any(Fly(s, 30))); Assert.Empty(Any(Fly(s, 10))); Assert.Equal(["iss", "ideal"], Any(Fly(s, 25))); Assert.Empty(Any(Fly(s, 10, false))); Assert.Equal(["back"], Any(Fly(s, 10))); Assert.Equal(["space", "first", "clean", "iss", "ideal", "back"], Any(s.Awards()));
     }
 
     /// <summary>The program had flights before it had achievements: they count, with their own dates.</summary>
     [Fact] public void Flights_of_the_first_release_count_as_well()
     {
         using (var s = New()) { Fly(s, 30); Fly(s, 40, false); Fly(s, 50); } Sql("DELETE FROM achievements"); using var again = New(); var ended = Ask<string>("SELECT ended_at FROM flights WHERE planned_s = 3000 AND arrived = 1 ORDER BY started_at DESC LIMIT 1");
-        Assert.Equal(["back", "clean", "first", "iss", "space"], again.Awards().Select(a => a.Code).Order()); Assert.Equal(DateTimeOffset.Parse(ended), again.Awards().Single(a => a.Code == "back").At); Assert.Empty(Fly(again, 1));
+        Assert.Equal(["space", "first", "clean", "iss", "gagarin", "back"], Any(again.Awards())); Assert.Equal(DateTimeOffset.Parse(ended), again.Awards().Single(a => a.Code == "back").At); Assert.True(again.News.SetEquals(again.Awards().Select(a => a.Code))); Assert.Empty(Any(Fly(again, 1))); again.Dispose(); using var third = New(); Assert.Empty(third.News);
     }
 
     [Fact] public void Real_data_of_release_0_1_3_get_their_achievements()
@@ -107,7 +107,7 @@ public sealed class HistoryTests : IDisposable
     {
         using var s = New(); for (int i = 0; i < 4; i++) Fly(s, 60); Fly(s, 40, false); s.AddSubject("Fyzika", "comet"); s.AddRule(1, new(RuleKind.Site, "wikipedia.org", "wikipedia.org")); s.AddViolation(Guid.NewGuid(), "Telegram", DateTimeOffset.Now, 3, "cleared"); s.SetSetting("volume", "35"); s.SetSetting("tour", "done"); var before = s.Contents(); s.ResetProgress();
         Assert.Equal(new Contents(2, 0, 0), s.Contents()); Assert.Empty(s.Awards()); Assert.Equal(0, s.JournalLines()); Assert.Null(s.FirstDay()); Assert.Single(s.Rules(1)); Assert.Equal(("35", "done"), (s.Setting("volume"), s.Setting("tour"))); Assert.False(s.IsTrial); /* the two trial flights were used up long ago */ Assert.Equal(before, s.Look(Directory.GetFiles(s.Copies, "before-reset-*.db").Single()));
-        Assert.Equal(["space", "iss", "first", "clean"], Fly(s, 60).Select(a => a.Code)); /* and everything can be earned anew */ s.TakeCopy(Directory.GetFiles(s.Copies, "before-reset-*.db").Single()); Assert.Equal(before, s.Contents());
+        Assert.Equal(["space", "iss", "first", "clean"], Any(Fly(s, 60))); /* and everything can be earned anew */ s.TakeCopy(Directory.GetFiles(s.Copies, "before-reset-*.db").Single()); Assert.Equal(before, s.Contents());
     }
 
     [Fact] public void Unused_trial_flights_stay_after_a_reset() { using var s = New(); Fly(s, 5); s.ResetProgress(); Assert.Equal((1, true), (s.TrialFlights, s.IsTrial)); Fly(s, 5); Assert.False(s.IsTrial); }
@@ -115,6 +115,8 @@ public sealed class HistoryTests : IDisposable
     /// <summary>The copy comes first: when it cannot be saved, nothing is touched.</summary>
     [Fact] public void Without_a_copy_there_is_no_reset() { using var s = New(); Fly(s, 60); Directory.Delete(s.Copies, true); File.WriteAllText(s.Copies, "a file stands where the folder should be"); Assert.ThrowsAny<IOException>(s.ResetProgress); Assert.Equal(60, s.Points()); Assert.NotEmpty(s.Awards()); }
 
+    /// <summary>Without those that depend on the day and the hour of this very check.</summary>
+    static string[] Any(IEnumerable<Award> a) => [.. a.Select(x => x.Code).Except(["lark", "guitar", "newYear", "cosmonautics", "smallStep", "sputnik"])];
     static DateOnly Day(int shift) => DateOnly.FromDateTime(DateTime.Now).AddDays(shift);
     static int _minute;
 

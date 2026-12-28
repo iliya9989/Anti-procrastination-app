@@ -4,7 +4,7 @@ using static FocusRocket.App.Scene.Pixels;
 namespace FocusRocket.App.Scene;
 
 /// <summary>The things drawn by hand: spacecraft, a car and a tortoise. One letter is one pixel, a dot is empty. The light comes from the upper right, as everywhere.</summary>
-static class Pictures
+static partial class Pictures
 {
     /// <summary>The same letters mean the same colours in all drawings of the scenes.</summary>
     public static readonly Dictionary<char, uint> Palette = new()
@@ -15,7 +15,7 @@ static class Pictures
     };
 
     static readonly ConcurrentDictionary<string, Sprite> Ready = new();
-    public static Sprite Get(string name) => Ready.GetOrAdd(name, n => FromRows(Drawn[n].Split('\n', StringSplitOptions.TrimEntries), Palette));
+    public static Sprite Get(string name) => Ready.GetOrAdd(name, n => FromRows((Drawn.TryGetValue(n, out var rows) ? rows : Gifts[n]).Split('\n', StringSplitOptions.TrimEntries), Palette));
 
     static readonly Dictionary<string, string> Drawn = new()
     {

@@ -32,16 +32,23 @@ public class LookTests
         }
     }
 
-    /// <summary>Every scene with everything that can be earned, in the usual window, in the smallest and in a large one.</summary>
+    /// <summary>Every scene with everything that can be earned, in the usual window, in the smallest, on a small laptop and in large ones.</summary>
     [Fact] public void Things_on_the_way()
     {
-        var all = Things.All.Select(x => x.Key).ToHashSet(); var t = Stopwatch.StartNew(); double make = 0, draw = 0;
-        for (int leg = 0; leg < Legs.Count; leg++) foreach (var (size, w, h) in new[] { ("usual", 304, 191), ("small", 270, 146), ("large", 640, 350) })
+        string[] all = [.. Things.All.Select(x => x.Key).Concat(Awards.Focus).Distinct()], few = [.. all.Except(Awards.Focus), "first", "clean", "five", "back", "pilot", "days", "gagarin", "dogs", "tomato", "newYear"]; var t = Stopwatch.StartNew(); double make = 0, draw = 0; var lines = new List<string>();
+        for (int leg = 0; leg < Legs.Count; leg++) foreach (var (size, w, h) in new[] { ("usual", 304, 191), ("small", 270, 146), ("laptop", 300, 179), ("low", 300, 158), ("wide", 384, 196), ("large", 860, 340) })
         {
-            t.Restart(); var p = new Panorama(w, h, leg); double made = t.Elapsed.TotalMilliseconds; double points = Route.Stops.First(s => s.Key == Legs.Goal(leg).Key).Points - 30; p.Draw(2.9, .6, .7, 0, Legs.Marks(leg, points), all); t.Restart(); for (int i = 0; i < 20; i++) p.Draw(3 + i / 12.0, .6, .7, 0, Legs.Marks(leg, points), all); if (size == "usual") { make = Math.Max(make, made); draw = Math.Max(draw, t.Elapsed.TotalMilliseconds / 20); }
-            Save(p.Draw(3, .6, .7, 0, Legs.Marks(leg, points), all), size == "large" ? 2 : 4, $"things-{size}-{leg}"); if (size == "usual") Save(p.Draw(31, .3, .4, 0, Legs.Marks(leg, points), all, leg == 0 ? new HashSet<string> { "turtles", "iss" } : null), 4, $"things-later-{leg}");
+            t.Restart(); var p = new Panorama(w, h, leg); double made = t.Elapsed.TotalMilliseconds; double points = Legs.Goal(leg).Points - 30; p.Draw(2.9, .6, .7, 0, Legs.Marks(leg, points), all); t.Restart(); for (int i = 0; i < 20; i++) p.Draw(3 + i / 12.0, .6, .7, 0, Legs.Marks(leg, points), all); if (size == "usual") { make = Math.Max(make, made); draw = Math.Max(draw, t.Elapsed.TotalMilliseconds / 20); }
+            lines.Add($"leg {leg} {size}: {p.Spots.Count} places, made in {made:0} ms, drawn in {t.Elapsed.TotalMilliseconds / 20:0.0} ms");
+            Save(p.Draw(3, .6, .7, 0, Legs.Marks(leg, points), all), size == "large" ? 2 : 4, $"things-{size}-{leg}"); if (size == "usual") Save(p.Draw(31, .3, .4, 0, Legs.Marks(leg, points), few, leg == 0 ? new HashSet<string> { "turtles", "dogs" } : null), 4, $"things-later-{leg}");
         }
-        Tell("things", $"the slowest scene is made in {make:0} ms and drawn in {draw:0.0} ms");
+        Tell("things", $"the slowest scene is made in {make:0} ms and drawn in {draw:0.0} ms\n" + string.Join("\n", lines));
+    }
+
+    /// <summary>What every achievement for the way of flying brings, one beside another, at three moments.</summary>
+    [Fact] public void Gifts_side_by_side()
+    {
+        const int cols = 10, w = 40, h = 24; var all = Awards.Focus; foreach (double t in new[] { 3.0, 4.1, 9.7 }) { var c = new Canvas(cols * w, (all.Count + cols - 1) / cols * h); Array.Fill(c.Data, Pixels.Rgb("#130a19")); for (int i = 0; i < all.Count; i++) Gifts.All[all[i]].Make(new Frame(304, 191))(c, i % cols * w + w / 2, i / cols * h + h / 2, t); Save(c, 4, $"gifts-{t:0}"); }
     }
 
     /// <summary>The picture of the installer: setup/banner.png is this file.</summary>
@@ -50,11 +57,26 @@ public class LookTests
         const int w = 155, h = 50; var all = new Panorama(304, 193, 0).Draw(3, .61, .61, 0); var c = new Canvas(w, h); for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) c.Data[y * w + x] = all.Data[(y + 34) * 304 + x + 122]; Save(c, 4, "banner");
     }
 
+    /// <summary>The page of achievements from the top to the bottom: half of them earned, and all of them.</summary>
+    [Theory] [InlineData("ru", 2)] [InlineData("en", 1)] [InlineData("cs", 1)] public void Whole_page_of_achievements(string code, int step)
+    {
+        Hidden.Run(h =>
+        {
+            Loc.Use(code); h.Height = 2750; var t = Stopwatch.StartNew(); h.Click(Loc.T("nav.awards")); Tell("awards-" + code, $"the page is there after {t.ElapsedMilliseconds} ms, 120 of them are the waiting of the check itself"); h.Layout(); var root = h.Root; var b = new System.Windows.Media.Imaging.RenderTargetBitmap((int)h.Width, (int)h.Height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32); b.Render(root); var png = new System.Windows.Media.Imaging.PngBitmapEncoder(); png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(b)); using var f = File.Create(Path.Combine(AppDriver.Shots, $"whole-awards-{code}.png")); png.Save(f);
+        }, s => History.Write(s.Folder, Awards.Feats.Where((_, i) => i % step == 0).SelectMany(x => { var (before, last) = History.Way(x); return before.Append(last); }).Select((x, i) => x with { Points = step == 2 ? .8 : i == 0 ? 80000 : 1 })));
+    }
+
+    /// <summary>How far the title of the main screen reaches on every way and in every language, in pixels of the scene.</summary>
+    [Fact] public void Titles()
+    {
+        var lines = new List<string>(); Hidden.Run(h => { foreach (string code in Language.Codes) { Loc.Use(code); foreach (var s in Route.Stops.Skip(1)) { var t = h.Named<System.Windows.Controls.TextBlock>("WayTitle"); t.Text = Loc.T("home.way", s.To); t.Measure(new(double.PositiveInfinity, double.PositiveInfinity)); lines.Add($"{code} {s.Key}: {(t.DesiredSize.Width + 28) / 4:0} at {t.FontSize}, leg {Legs.At(s.Points - 1).Leg}, {t.Text}"); } } }); Tell("titles", string.Join("\n", lines));
+    }
+
     /// <summary>All pictures of the checkpoints, open ones and a closed one.</summary>
     [Fact] public void Checkpoints()
     {
-        var all = Route.Stops.Select(s => s.Key).Concat(Route.Meetings.Select(m => m.Key)).Append(null).ToList(); var c = new Canvas(9 * 18, 3 * 18 + 2); Array.Fill(c.Data, Pixels.Rgb("#130a19"));
-        for (int i = 0; i < all.Count; i++) Signs.Draw(c, i % 9 * 18 + 9, i / 9 * 18 + 10, all[i], Pixels.Rgb("#ffd27a"), Pixels.Rgb("#1d1026")); Save(c, 7, "checkpoints");
+        var all = Route.Stops.Select(s => s.Key).Concat(Route.Meetings.Select(m => m.Key)).Append(null).ToList(); var c = new Canvas(12 * 18, (all.Count + 11) / 12 * 18 + 2); Array.Fill(c.Data, Pixels.Rgb("#130a19"));
+        for (int i = 0; i < all.Count; i++) Signs.Draw(c, i % 12 * 18 + 9, i / 12 * 18 + 10, all[i], Pixels.Rgb("#ffd27a"), Pixels.Rgb("#1d1026")); Save(c, 7, "checkpoints");
     }
 
     static void Save(Canvas c, int k, string name)
@@ -164,8 +186,8 @@ public class LookTests
     [Fact] public void Load_during_a_flight()
     {
         // A scene with everything that can be earned on it: the most work there is
-        using var a = new AppDriver(1, s => { for (int i = 0; i < 6; i++) s.Finish(new FlightData { Planned = TimeSpan.FromMinutes(34), Studied = TimeSpan.FromMinutes(34), State = i == 0 ? FlightState.Broken : FlightState.Arrived, StartedAt = DateTimeOffset.Now.AddDays(i - 9) }, 34); }, 4); a.Text("WayTitle", 20); Thread.Sleep(3000); string home = Measure(8);
-        a.Click("Старт"); a.Text("CheckList"); a.Click("Лететь"); a.Text("Time"); Thread.Sleep(3000); Tell("load", $"home   {home}\nflight {Measure(12)}");
+        double points = double.TryParse(Environment.GetEnvironmentVariable("FOCUS_ROCKET_POINTS"), out double p) ? p : 209; using var a = new AppDriver(1, s => History.Write(s.Folder, Awards.Feats.SelectMany(x => { var (before, last) = History.Way(x); return before.Append(last); }).Select((x, i) => x with { Points = i == 0 ? points : 0 })), 4); a.Text("WayTitle", 20); Thread.Sleep(3000); string home = Measure(8);
+        a.Click("Старт"); a.Text("CheckList"); a.Click("Лететь"); a.Text("Time"); Thread.Sleep(3000); Tell($"load-{points}", $"home   {home}\nflight {Measure(8)}");
         static string Measure(int seconds)
         {
             var all = AppDriver.Running(); double before = all.Sum(p => p.TotalProcessorTime.TotalMilliseconds); var t = Stopwatch.StartNew(); Thread.Sleep(seconds * 1000); all.ForEach(p => p.Refresh());

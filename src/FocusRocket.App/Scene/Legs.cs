@@ -14,7 +14,7 @@ public sealed record Mark(string Key, bool Meeting, int Points, double Position,
 public static class Legs
 {
     // Between these points the rocket moves evenly. The places stand so far from each other that their circles do not touch even in the smallest window.
-    // Behind Saturn there is one scene for the rest of the route, up to the nearest star
+    // Behind Saturn there is one scene up to the nearest star, and then every place has a scene of its own again
     static readonly (int Points, double Position)[][] Knots =
     [
         [(0, 0), (25, .085), (60, .21), (74, .335), (210, 1)],
@@ -23,6 +23,13 @@ public static class Legs
         [(1260, 0), (2100, 1)],
         [(2100, 0), (3150, 1)],
         [(3150, 0), (4620, .2), (6300, .415), (8400, .623), (11550, .821), (18900, 1)],
+        [(18900, 0), (19143, .14), (21420, .42), (22193, .6), (25200, 1)],
+        [(25200, 0), (25848, .16), (28419, .5), (30715, .8), (31500, 1)],
+        [(31500, 0), (31872, .12), (32739, .32), (35707, .6), (37628, .84), (37800, 1)],
+        [(37800, 0), (38666, .17), (41222, .48), (44791, .82), (45150, 1)],
+        [(45150, 0), (47072, .2), (47258, .36), (50985, .6), (53966, .83), (54600, 1)],
+        [(54600, 0), (55166, .15), (58732, .42), (61279, .68), (65100, 1)],
+        [(65100, 0), (65702, .15), (68866, .42), (73586, .74), (76650, 1)],
     ];
 
     public static int Count => Knots.Length;

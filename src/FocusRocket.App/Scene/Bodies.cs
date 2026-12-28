@@ -9,9 +9,9 @@ delegate void Body(Canvas b, int x, int y, double t);
 /// <summary>What stands in the scenes: planets with their real maps, the stones of the asteroid belt and two stars.</summary>
 static class Bodies
 {
-    static readonly double[] Light = Art.Light;
+    internal static readonly double[] Light = Art.Light;
     static readonly ConcurrentDictionary<string, Surface> Maps = new();
-    static Surface Map(string name) => Maps.GetOrAdd(name, n => new(n));
+    internal static Surface Map(string name) => Maps.GetOrAdd(name, n => new(n));
 
     // Colours of the real planets under the evening light of the mockup: from the night side to the lit one
     static readonly uint[][] EarthColours =
@@ -58,7 +58,8 @@ static class Bodies
         2 => Globe(r, "mars", MarsColours, -62, -.25, .44, gain: .96),
         3 => Stones(r, 11, (1.32, -.3, 9), (1.07, -.78, 5), (1.62, -.62, 4), (1.95, -.12, 6), (2.3, -.5, 3), (.86, -1.02, 3)),
         4 => Globe(r, "jupiter", JupiterColours, -30, -.9, 2.75), // turned so that the Great Red Spot passes through the part that can be seen
-        _ => Saturn(r * 7 / 10, 0, -.8, .8, .97),
+        5 => Saturn(r * 7 / 10, 0, -.8, .8, .97),
+        _ => Deep.Home(leg, r),
     };
 
     /// <summary>What the rocket flies to.</summary>
@@ -69,7 +70,8 @@ static class Bodies
         2 => Stones(r * 4 / 5, 5, (-1.15, .75, 6), (1.45, -.55, 7), (1.05, .95, 5), (-1.5, -.25, 4), (2.05, .1, 4), (-.55, -1.3, 4), (.75, -1.25, 5), (-1.95, .95, 3), (2.45, -.75, 3)),
         3 => Globe(r, "jupiter", JupiterColours, -45, -.9, .06, gain: 1),
         4 => Saturn(r * 11 / 20, 0, -.8, .7, 1.02),
-        _ => Star(Math.Max(4, r / 4), RedStar),
+        5 => Star(Math.Max(4, r / 4), RedStar),
+        _ => Deep.Goal(leg, r),
     };
 
     /// <summary>A planet far away, in the middle of the picture.</summary>
@@ -80,7 +82,8 @@ static class Bodies
         2 => Globe(14, "jupiter", JupiterColours, -45, -2, .06, .5, 1.04),
         3 => Saturn(9, -45, -2),
         4 => Globe(6, "uranus", UranusColours, 0, -1, 1.4, .5, 1.08),
-        _ => Globe(6, "neptune", NeptuneColours, 0, -1, .5, .5, 1.08),
+        5 => Globe(6, "neptune", NeptuneColours, 0, -1, .5, .5, 1.08),
+        _ => Deep.Far(leg),
     };
 
     /// <summary>A dot in the upper right corner.</summary>
@@ -90,7 +93,8 @@ static class Bodies
         1 => Saturn(3, -70, -1),
         2 => Saturn(4, -70, -1),
         3 => Globe(3, "uranus", UranusColours, 0, -1, 1.4, .5, 1.08),
-        _ => Star(1, SunColours), // the Sun: from here it is only a bright star
+        4 or 5 => Star(1, SunColours), // the Sun: from here it is only a bright star
+        _ => Deep.Dot(leg),
     };
 
     /// <summary>The same planets for icons and for the map of the route.</summary>
@@ -107,6 +111,8 @@ static class Bodies
         "pluto" => Globe(r, "pluto", PlutoColours, 172, 0, .1, .3, 1.15),
         _ => null,
     };
+    /// <summary>A brown dwarf: too large for a planet, too small for a star.</summary>
+    public static Body Striped(int r) => Globe(r, "jupiter", [Ramp("#1c0a10 #4a161a #7e2a22 #b04a2c #dc7c44"), Ramp("#14060c #34101a #5e1c1e #8c3424 #b85a34"), Ramp("#2a0c10 #6a1c18 #b8401e #f07a34 #ffc06a")], 20, -3, .3, .5, 1.02);
     static Body Still(Planet p, double longitude) => (b, x, y, _) => p.Draw(b, x, y, longitude);
 
     /// <summary>The rings of Saturn: the wide bright one, the dark Cassini gap and the outer one. One half goes behind the planet, the other in front.</summary>

@@ -53,12 +53,23 @@ public sealed class PanoramaView : SceneView
     public double Position { get; set; } = .5;
     public double Ghost { get; set; } = .5;
     public IReadOnlyList<Mark> Marks { get; set; } = [];
-    /// <summary>The keys of everything that was earned: these things stand in the picture.</summary>
-    public IReadOnlySet<string> Earned { get; set; } = new HashSet<string>();
+    /// <summary>The keys of everything that was earned, in the order it was earned: these things stand in the picture.</summary>
+    public IReadOnlyCollection<string> Earned { get => _earned; set { _earned = value; _scene?.Arrange(value); } }
+    IReadOnlyCollection<string> _earned = [];
     /// <summary>What the last flight has brought. It sparkles for a while.</summary>
     public IReadOnlySet<string> Fresh { get => _fresh; set { _fresh = value; _freshFrom = _clock.Elapsed.TotalSeconds; } }
-    IReadOnlySet<string> _fresh = new HashSet<string>(); double _freshFrom;
+    IReadOnlySet<string> _fresh = new HashSet<string>(); double _freshFrom, _now;
+    IReadOnlySet<string>? Sparkling => _clock.Elapsed.TotalSeconds - _freshFrom < 20 ? _fresh : null;
+    /// <summary>The scene is ready, and everything has found its place in it.</summary>
+    public event Action? Arranged;
     public int Leg { get => _leg; set { if (_leg != value) { _leg = value; Resized(Columns, Rows); } } }
+    /// <summary>How far the title over the picture reaches, in points: things keep away from it.</summary>
+    public double Title { set { int pixels = (int)Math.Ceiling(value / PixelSize) + 2; if (_title != pixels) { _title = pixels; Resized(Columns, Rows); } } }
+    /// <summary>How much the panel covers at the bottom, in points. With another plan its text may be longer; the things move only when it has never been so high before.</summary>
+    public double Panel { set { int pixels = (int)Math.Ceiling(value / PixelSize) + 1; if (_panel < pixels) { _panel = pixels; Resized(Columns, Rows); } } }
+    int _title, _panel;
+    /// <summary>Here begins the goal, in points from the left.</summary>
+    public double GoalLeft => Panorama.GoalLeft(ActualWidth, ActualHeight);
 
     public void Boost() => _boostFrom = _clock.Elapsed.TotalSeconds;
 
@@ -76,26 +87,37 @@ public sealed class PanoramaView : SceneView
     }
 
     // The planets take a moment to compute, so it is done aside and the old picture stays meanwhile
-    protected override async void Resized(int columns, int rows)
+    protected override void Resized(int columns, int rows)
     {
         if (ActualWidth < 1) return;
-        int version = ++_version, leg = _leg;
-        var scene = await Task.Run(() => new Panorama(columns, rows, leg));
-        if (version == _version) _scene = scene;
+        int version = ++_version; // the leg, the title and the size often change together, and only the last change counts
+        Dispatcher.BeginInvoke(() => { if (version == _version) Make(version, Columns, Rows); }, DispatcherPriority.Loaded);
+    }
+
+    void Make(int version, int columns, int rows)
+    {
+        int leg = _leg, title = _title, panel = _panel; var earned = _earned;
+        Task.Run(() =>
+        {
+            var scene = new Panorama(columns, rows, leg, title, panel); scene.Arrange(earned);
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (version != _version) return;
+                scene.Arrange(_earned); _scene = scene;
+                Arranged?.Invoke();
+            });
+        });
     }
 
     protected override Canvas? Draw(double t)
     {
         double g = _clock.Elapsed.TotalSeconds - _boostFrom, boost = g < .35 ? g / .35 : g < 1.9 ? 1 : g < 2.7 ? (2.7 - g) / .8 : 0;
-        return _scene?.Draw(t, Position, Ghost, boost, Marks, Earned, _clock.Elapsed.TotalSeconds - _freshFrom < 20 ? _fresh : null);
+        return _scene?.Draw(_now = t, Position, Ghost, boost, Marks, _earned, Sparkling);
     }
 
-    /// <summary>The things that can be seen now and have a place of their own, each with its middle and its size on the screen.</summary>
-    internal IEnumerable<(Thing What, Point Middle, Size Size)> Standing()
-    {
-        var frame = new Frame(Columns, Rows);
-        foreach (var what in Things.All) if (what.Leg == _leg && what.Width > 0 && Earned.Contains(what.Key)) { var (x, y) = what.At(frame); yield return (what, new((x + .5) * PixelSize, (y + .5) * PixelSize), new(what.Width * PixelSize, what.Height * PixelSize)); }
-    }
+    /// <summary>The things that can be seen and have a place of their own, each with its middle and its size on the screen. Where several come in turn, the text is about the one that is there at the moment.</summary>
+    internal IEnumerable<(Func<string> Tip, Point Middle, Size Size)> Standing() => _scene is { } scene && scene.Leg == _leg
+        ? scene.Spots.Where(s => s.Width > 0).Select(s => ((Func<string>)(() => s.Now(_now, Sparkling).Tip), new Point((s.X + .5) * PixelSize, (s.Y + .5) * PixelSize), new Size(s.Width * PixelSize, s.Height * PixelSize))) : [];
 
     /// <summary>Where on the screen a place on the path is, in points.</summary>
     public Point PointOf(double position) { var (x, y) = Panorama.On(Columns, Rows, _leg, position); return new((x + .5) * PixelSize, (y + .5) * PixelSize); }
