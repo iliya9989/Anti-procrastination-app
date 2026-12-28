@@ -62,6 +62,7 @@ public partial class MainWindow
 
     static readonly HttpClient Web = new() { Timeout = TimeSpan.FromSeconds(8) };
     long? _tab; // null is the stop list
+    long? _named; // whose name stands in the box
     Card? _editing, _inside;
 
     Subject? Current => _tab is > 0 ? _c.Store.Subjects().Find(s => s.Id == _tab) : null;
@@ -76,17 +77,23 @@ public partial class MainWindow
         var current = subjects.Find(s => s.Id == _tab);
 
         TabPanel.Children.Clear();
+        TabPanel.Children.Add(new TextBlock { Text = Loc.T("lists.white"), FontSize = 18, FontWeight = FontWeights.ExtraBold, Margin = new Thickness(2, 0, 0, 10) });
         foreach (var s in subjects) AddTab(s.Name, s.Id, s.Icon);
         var add = new Button { Style = (Style)FindResource("Bare"), Content = "+ " + Loc.T("lists.new"), HorizontalContentAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 14) };
         add.Click += (_, _) => OpenNew(_c.Store.AddSubject(FreeName(Loc.T("lists.new")), Icons.Names.FirstOrDefault(n => !subjects.Exists(s => s.Icon == n)) ?? Icons.Names[subjects.Count % Icons.Names.Count]));
         TabPanel.Children.Add(add);
         AddTab(Loc.T("lists.stop"), null, null);
         if (service) AddTab(Loc.T("lists.service"), ServiceTab, null);
-        TabPanel.Children.Add(new TextBlock { Style = (Style)FindResource("SoftText"), FontSize = 14, Margin = new Thickness(0, 6, 0, 0), Text = Loc.T(_tab is null ? "lists.stopNote" : _tab == ServiceTab ? "lists.serviceNote" : "lists.note") });
 
         ListHead.Visibility = current is null ? Visibility.Collapsed : Visibility.Visible;
         FixedName.Text = current is not null ? "" : Loc.T(_tab is null ? "lists.stop" : "lists.service");
-        if (current is not null) { NameBox.Text = current.Name; ListIcon.Icon = current.Icon; DeleteList.IsEnabled = subjects.Count > 1; }
+        if (current is not null)
+        {
+            if (!NameBox.IsKeyboardFocusWithin || _named != current.Id) NameBox.Text = current.Name; // an answer from Chrome or YouTube may come while a new name is being typed
+            _named = current.Id;
+            ListIcon.Icon = current.Icon;
+            DeleteList.IsEnabled = subjects.Count > 1;
+        }
         AddAppPanel.Visibility = SitesPanel.Visibility = _tab == ServiceTab ? Visibility.Collapsed : Visibility.Visible;
         AppList.ItemsSource = AppCards(_tab);
         SiteList.ItemsSource = SiteCards(_tab);
@@ -225,7 +232,7 @@ public partial class MainWindow
         if (name.Length == 0) { NameBox.Text = c.Name; return; }
         if (name == c.Name) return;
         _c.Store.RenameSubject(c.Id, name);
-        Dispatcher.BeginInvoke(LoadLists);
+        if (_press is null) Dispatcher.BeginInvoke(LoadLists); else _renamed = true; // new tabs would slip out of the hand that has just taken one
     }
 
     void BuildIcons()
@@ -239,7 +246,7 @@ public partial class MainWindow
         }
     }
 
-    void OnIcon(object s, RoutedEventArgs e) => IconPopup.IsOpen = true;
+    void OnIcon(object s, RoutedEventArgs e) { Rename(); IconPopup.IsOpen = true; }
 
     // ---- the order of the lists ----
 
@@ -247,6 +254,7 @@ public partial class MainWindow
     sealed record Drag(RadioButton Tab, long Id, double Y, List<(RadioButton Tab, double Top, double Height)> All) { public int From => All.FindIndex(t => t.Tab == Tab); public int To { get; set; } = -1; }
     (RadioButton Tab, long Id, double Y)? _press;
     Drag? _drag;
+    bool _renamed;
 
     /// <summary>With the mouse the tab is dragged, with the keyboard Alt and an arrow move it.</summary>
     void MakeMovable(RadioButton tab, long id)
@@ -264,7 +272,14 @@ public partial class MainWindow
             DragTo(y);
             e.Handled = true;
         };
-        tab.PreviewMouseLeftButtonUp += (_, e) => { _press = null; if (_drag is null) return; EndDrag(true); e.Handled = true; };
+        tab.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            _press = null;
+            if (_renamed) { _renamed = false; Dispatcher.BeginInvoke(LoadLists); }
+            if (_drag is null) return;
+            EndDrag(true);
+            e.Handled = true;
+        };
         tab.LostMouseCapture += (_, _) => { if (_drag is not null) EndDrag(false); };
         tab.PreviewKeyDown += (_, e) =>
         {
@@ -327,8 +342,8 @@ public partial class MainWindow
 
     void AddApp(AppId a) { var r = new Rule(RuleKind.App, a.Key, a.Name); _c.Store.AddRule(_tab, r); LoadLists(); FocusCard(r); }
 
-    /// <summary>Choosing a program is enough: it is added at once, and one press on its tick blocks it.</summary>
-    void OnAddOpenApp(object s, SelectionChangedEventArgs e) { if (OpenApps.SelectedItem is not OpenApp a) return; OpenApps.SelectedItem = null; AddApp(a.App); }
+    /// <summary>Choosing a program is enough: it is added at once, and one press on its tick blocks it. The closed box is empty, so an arrow key adds nothing by accident.</summary>
+    void OnOpenAppsClosed(object? s, EventArgs e) { var chosen = OpenApps.SelectedItem as OpenApp; OpenApps.ItemsSource = null; if (chosen is not null) AddApp(chosen.App); }
 
     void OnAddFile(object s, RoutedEventArgs e)
     {

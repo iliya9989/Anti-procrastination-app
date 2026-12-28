@@ -49,14 +49,14 @@ public class ScreenFailureTests
 
     [Fact] public void Keys_taken_by_another_program_are_not_promised()
     {
-        Native.SetThreadDpiAwarenessContext(-4); Assert.True(RegisterHotKey(0, 77, 0x4003, 0x08), "the keys are free now");
+        Native.SetThreadDpiAwarenessContext(-4); Assert.True(RegisterHotKey(0, 77, 0x4003, Quiet.Key), "the keys are free now");
         try { using var w = new OtherProgram("Chat.exe", "Чат", Screen.PrimaryScreen!.Bounds.X + 200, 260, 700, 500, "Firebrick", true); using var a = new AppDriver(1, Real(50), w.Id); Fly(a); w.Show(); a.Text("WarningTitle"); Assert.False(a.Shows("Клавиши Ctrl + Alt + Backspace тоже вернут к учёбе.")); a.Click("BackButton"); AppDriver.Until(() => w.Hidden, "the button works"); NoErrors(a); }
         finally { UnregisterHotKey(0, 77); }
     }
 
     [Fact] public void Busy_ports_do_not_stop_the_program()
     {
-        var busy = Enumerable.Range(47821, 3).Select(p => new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, p)).ToList(); busy.ForEach(b => b.Start());
+        var busy = Enumerable.Range(Quiet.Port, 3).Select(p => new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, p)).ToList(); busy.ForEach(b => b.Start());
         try { using var a = new AppDriver(1, Real(50)); a.Text("WayTitle", 20); a.Click("Start"); Assert.StartsWith("Расширение Chrome не на связи.", a.Text("CheckChrome")); a.Click("Fly"); a.Text("Time"); NoErrors(a); } finally { busy.ForEach(b => b.Stop()); }
     }
 
@@ -83,8 +83,18 @@ public class ScreenFailureTests
         using var a = new AppDriver(1, Real(50)); a.Text("WayTitle", 20); a.Type("Своя длительность, минут", typed); a.Click("Start"); a.Text("CheckList"); a.Click("Fly"); Assert.InRange(Seconds(a.Text("Time")), minutes * 60 - 3, minutes * 60);
     }
 
+    /// <summary>A screen is unplugged: Windows minimises or loses the window. Here it is done by hand, with the same message to the program.</summary>
+    [Fact] public void The_mini_window_comes_back_when_its_screen_is_gone()
+    {
+        Native.SetThreadDpiAwarenessContext(-4); using var a = new AppDriver(1, Real(50)); Fly(a); Thread.Sleep(400); IntPtr h = AppDriver.Handle("Focus Rocket: полёт"); Native.GetWindowRect(h, out var home);
+        bool Seen() => !Native.IsIconic(h) && Native.GetWindowRect(h, out var r) && Native.Place($"{r.Left},{r.Top}") is not null;
+        Native.SetWindowPos(h, 0, 9000, 5000, 0, 0, 0x15); Assert.False(Seen()); AppDriver.ScreensChanged(); AppDriver.Until(Seen, "it is back from nowhere", 4); Native.GetWindowRect(h, out var back); Assert.Equal((home.Right, home.Bottom), (back.Right, back.Bottom));
+        Native.ShowWindowAsync(h, 6); AppDriver.Until(() => Native.IsIconic(h), "minimised"); AppDriver.ScreensChanged(); AppDriver.Until(Seen, "it is back on the screen", 4); string was = a.Text("Time"); AppDriver.Until(() => a.Text("Time") != was, "the flight goes on");
+        a.Click("Спрятать мини-окно"); AppDriver.Until(() => AppDriver.Handle("Focus Rocket: полёт") == 0, "hidden by the person"); AppDriver.ScreensChanged(); Thread.Sleep(1200); Assert.Equal(0, AppDriver.Handle("Focus Rocket: полёт")); // what the person has hidden stays hidden
+    }
+
     /// <summary>The window opens on the screen with the mouse, and the other screen has another scale.</summary>
-    [Theory] [InlineData(false)] [InlineData(true)] public void The_window_keeps_its_size_after_a_flight(bool other)
+    [Theory, Trait("needs", "nobody")] [InlineData(false)] [InlineData(true)] public void The_window_keeps_its_size_after_a_flight(bool other)
     {
         Native.SetThreadDpiAwarenessContext(-4); var screens = Native.Monitors(); if (other && screens.Count < 2) return; var main = screens.First(m => m.Left == 0 && m.Top == 0); var from = other ? screens.First(m => m.Left != 0 || m.Top != 0) : main; var mouse = Keys.Cursor; Keys.Cursor = (from.Left + from.Width / 2, from.Top + from.Height / 2);
         using var a = new AppDriver(1, Real(50)); a.Text("WayTitle", 20); Keys.Cursor = mouse; IntPtr h = AppDriver.Handle("Focus Rocket"); Native.GetWindowRect(h, out var opened); Assert.InRange(opened.Left, from.Left, from.Right); Assert.True(opened.Bottom <= from.Bottom, "it is above the taskbar");

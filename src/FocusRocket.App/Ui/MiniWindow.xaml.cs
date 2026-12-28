@@ -46,7 +46,7 @@ public partial class MiniWindow : Window
             _handle = new WindowInteropHelper(this).Handle;
             Native.MakeNoActivate(_handle);
             HwndSource.FromHwnd(_handle).AddHook(Hook);
-            HotkeyWorks = !_c.Quiet && Native.RegisterHotKey(_handle, HotkeyId, 0x4003, 0x08); // Ctrl + Alt + Backspace, without repeats
+            HotkeyWorks = !_c.Quiet && Native.RegisterHotKey(_handle, HotkeyId, 0x4003, _c.Key); // Ctrl + Alt + Backspace, without repeats
             Place(); // the size is already known, and the window is not shown yet
         };
         Closing += (_, e) => { if (!_finished) { e.Cancel = true; Hide(); } };
@@ -85,25 +85,24 @@ public partial class MiniWindow : Window
 
     public void Bring() { Show(); Native.SetWindowPos(_handle, -1, 0, 0, 0, 0, 0x1 | 0x2 | 0x10); }
     public void CloseForGood() { _finished = true; Close(); }
-    public void Hush() => _said = null;
     public void Say(string text, double seconds) { _said = (text, Environment.TickCount64 + (long)(seconds * 1000)); Refresh(); Bring(); }
 
     public void Refresh()
     {
         if (_c.Flight is not { } f) return;
         var d = f.Data;
-        bool rest = d.State == FlightState.Resting, paused = d.State == FlightState.Paused || rest, warning = d.State == FlightState.Warning;
+        bool paused = f.OnBreak, over = d.State == FlightState.RoundOver, warning = d.State == FlightState.Warning;
         Time.Text = Texts.Clock(paused ? d.PauseLeft : f.RoundLeft);
         Reserve.Text = Loc.T("mini.reserve", Math.Max(0, (int)Math.Ceiling(d.ReserveLeft.TotalSeconds)));
         if (_said is { } s && s.Until < Environment.TickCount64) _said = null;
-        Note.Text = _said?.Text ?? (f.Waking > TimeSpan.Zero ? Loc.T("mini.waking", (int)Math.Ceiling(f.Waking.TotalSeconds)) : f.Asleep ? Loc.T("mini.asleep") : rest ? Loc.T("mini.rest", f.Round) : paused ? Loc.T("mini.paused") : f.Technical ?? (warning ? Loc.T("mini.warning") : f.Forgiving ? Loc.T("mini.forgiving") : d.Rounds > 1 ? Loc.T(d.Trial ? "mini.roundTrial" : "mini.round", f.Round, d.Rounds) : Loc.T(d.Trial ? "mini.flyingTrial" : "mini.flying")));
+        Note.Text = _said?.Text ?? (f.Waking > TimeSpan.Zero ? Loc.T("mini.waking", (int)Math.Ceiling(f.Waking.TotalSeconds)) : f.Asleep ? Loc.T("mini.asleep") : f.AwaitsPerson ? Loc.T("mini.awaits") : f.Away ? Loc.T("mini.away") : over ? Loc.T("mini.roundOver", f.Round) : d.State == FlightState.Returning ? Loc.T(d.AfterRest ? "mini.restOver" : "mini.pauseOver") : d.State == FlightState.Resting ? Loc.T("mini.rest", f.Round) : paused ? Loc.T("mini.paused") : f.Technical ?? (warning ? Loc.T("mini.warning") : f.Forgiving ? Loc.T("mini.forgiving") : d.Rounds > 1 ? Loc.T(d.Trial ? "mini.roundTrial" : "mini.round", f.Round, d.Rounds) : Loc.T(d.Trial ? "mini.flyingTrial" : "mini.flying")));
         Note.Foreground = (Brush)FindResource(_said is not null || f.Technical is not null || f.Forgiving ? "Gold" : "Soft");
-        Picture.Mood = paused || f.Asleep ? StripMood.Pause : warning || f.Technical is not null ? StripMood.Trouble : StripMood.Fly;
+        Picture.Mood = paused || f.Asleep || f.AwaitsPerson || f.Away ? StripMood.Pause : warning || f.Technical is not null ? StripMood.Trouble : StripMood.Fly;
         Done.Width = Math.Max(0, ((FrameworkElement)Done.Parent).ActualWidth * (d.Studied / d.Planned));
-        PauseButton.Content = paused ? Loc.T("mini.go") : Loc.T("mini.pause", d.PausesLeft);
+        PauseButton.Content = over ? Loc.T("turn.rest") : paused ? Loc.T("mini.go") : Loc.T("mini.pause", d.PausesLeft);
     }
 
-    void OnPause(object s, RoutedEventArgs e) { if (_c.Flight?.Data.State is FlightState.Paused or FlightState.Resting) _c.EndPause(); else PauseAsked?.Invoke(); }
+    void OnPause(object s, RoutedEventArgs e) { if (_c.Flight?.OnBreak == true) _c.Next(); else PauseAsked?.Invoke(); }
     void OnStop(object s, RoutedEventArgs e) => StopAsked?.Invoke();
     void OnHide(object s, RoutedEventArgs e) => Hide();
 

@@ -12,6 +12,10 @@ public sealed record ScreenState(List<Finding> Findings, string? Technical, List
 {
     /// <summary>There is a Chrome window the extension has not told about: worth asking once more before blaming it.</summary>
     public bool Unmatched { get; init; }
+    /// <summary>An allowed page that is on the screen plays sound: most likely a video or a lecture.</summary>
+    public bool Playing { get; init; }
+    /// <summary>Allowed programs whose windows can be seen.</summary>
+    public IReadOnlyCollection<uint> Programs { get; init; } = [];
 }
 
 /// <summary>Puts together what Windows shows, what Chrome says and what the lists allow.</summary>
@@ -22,15 +26,16 @@ public static class ScreenJudge
     {
         var found = new Dictionary<string, Finding>();
         var allowed = new List<ChromeWindow>();
+        var programs = new HashSet<uint>();
         string? technical = null;
-        bool unmatched = false;
+        bool unmatched = false, playing = false;
         var all = windows.ToList();
         var tabs = MatchTabs([.. all.Where(w => IsChrome(w.App) && !w.Owned && w.Title.Length > 0)], chrome.Windows);
 
         foreach (var w in all)
         {
             if (!w.Noticeable) continue;
-            if (!IsChrome(w.App)) Put(policy.Judge(w.App), w, null);
+            if (!IsChrome(w.App)) { if (Put(policy.Judge(w.App), w, null)) programs.Add(w.Process); }
             else if (w.Owned || w.Title.Length == 0) continue; // menus, hints, file dialogs, permission questions
             else if (!chrome.Connected)
             {
@@ -42,23 +47,25 @@ public static class ScreenJudge
                 bool remembered = false;
                 foreach (var (id, info) in tab.Beside.Prepend((tab.TabId, tab.Tab)))
                 {
-                    var v = policy.Judge(info);
-                    Put(v, w, tab);
-                    if (v.Kind == VerdictKind.Allowed && !remembered) { allowed.Add(tab with { TabId = id }); remembered = true; }
+                    if (!Put(policy.Judge(info), w, tab)) continue;
+                    playing |= chrome.Sounding.Any(s => s.Url == info.Url);
+                    if (!remembered) { allowed.Add(tab with { TabId = id }); remembered = true; }
                 }
             }
-            else if (w.Topmost) Put(JudgePicture(chrome, policy), w, null);
+            else if (w.Topmost) playing |= Put(JudgePicture(chrome, policy), w, null);
             else { unmatched = true; Put(NoExtension(Loc.T("why.otherChrome")), w, null); }
         }
 
-        void Put(Verdict v, SeenWindow w, ChromeWindow? tab)
+        // True when it is allowed
+        bool Put(Verdict v, SeenWindow w, ChromeWindow? tab)
         {
             if (v.Kind == VerdictKind.Unknown) technical ??= Loc.T("hold.video", v.Why);
-            if (v.Kind != VerdictKind.Forbidden) return;
+            if (v.Kind != VerdictKind.Forbidden) return v.Kind == VerdictKind.Allowed;
             if (!found.TryGetValue(v.Key, out var f)) found[v.Key] = f = new(new Violator(v.Key, v.Name, v.Why, v.Permit, v.OnStop) { Blocked = v.Blocked }, v.Add, []);
             f.Windows.Add((w, tab));
+            return false;
         }
-        return new([.. found.Values], technical, allowed) { Unmatched = unmatched };
+        return new([.. found.Values], technical, allowed) { Unmatched = unmatched, Playing = playing, Programs = programs };
     }
 
     /// <summary>The page in the Chrome window the person used last: windows come from the top to the bottom.</summary>

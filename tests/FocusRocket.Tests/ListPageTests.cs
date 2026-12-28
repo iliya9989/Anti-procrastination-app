@@ -53,6 +53,12 @@ public class ListPageTests
         h.Click("Убрать docs.oracle.com/javase/games"); Assert.Equal(4, h.Store.Rules(1).Count); h.Click("Убрать docs.oracle.com"); Assert.Equal("Вместе с ним уйдёт 1 правило внутри.", h.Named<TextBlock>("DialogText").Text); h.Click("Убрать всё"); Assert.Equal("+wikipedia.org", Tree(h.Store)); h.Click("Убрать winword.exe"); Assert.Equal(2, h.Store.Rules(1).Count);
     });
 
+    [Fact] public void A_program_is_added_as_soon_as_it_is_chosen() => On(h =>
+    {
+        var box = h.Named<ComboBox>("OpenApps"); var app = Activator.CreateInstance(typeof(App.Ui.MainWindow).GetNestedType("OpenApp", System.Reflection.BindingFlags.NonPublic)!, "Docker Desktop", new AppId("Docker Desktop.exe", "Docker Desktop"))!; box.ItemsSource = new[] { app }; h.Invoke("OnOpenAppsClosed", null, EventArgs.Empty); Assert.Equal(5, h.Store.Rules(1).Count); // closed without a choice
+        box.ItemsSource = new[] { app }; box.SelectedItem = app; h.Invoke("OnOpenAppsClosed", null, EventArgs.Empty); h.Layout(); Assert.Equal(("Docker Desktop", true), (h.Store.Rules(1)[^1].Rule.Title, h.Store.Rules(1)[^1].Rule.Allow)); Assert.Empty(box.Items); h.Click("Заблокировать Docker Desktop"); Assert.False(h.Store.Rules(1)[^1].Rule.Allow); Assert.Equal(["winword.exe", "spotify.exe", "Docker Desktop"], h.Named<ItemsControl>("AppList").Items.Cast<object>().Select(x => x.ToString())); // allowed ones first
+    });
+
     [Fact] public void On_the_stop_list_everything_is_forbidden() => On(h =>
     {
         h.Click("Стоп-список"); Hidden.Pump(60); h.Layout(); Assert.DoesNotContain(h.Buttons, b => b.StartsWith("Добавить исключение")); h.Type("LinkBox", "https://chess.com/play"); Assert.DoesNotContain(h.Buttons, b => b.StartsWith("Разрешить Весь")); h.Click("В стоп-список: Весь сайт chess.com"); Assert.Contains(h.Store.Rules(null), r => r.Rule is { Value: "chess.com", Allow: false }); int n = h.Store.Rules(null).Count; h.Click("Убрать chess.com"); Assert.Equal(n - 1, h.Store.Rules(null).Count);

@@ -53,6 +53,18 @@ static class Native
     [DllImport("kernel32.dll")] public static extern bool GetProcessTimes(IntPtr p, out long created, out long exited, out long kernel, out long user);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetPackageFamilyName(IntPtr p, ref uint len, StringBuilder? s);
     [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
+    [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public uint Size, Time; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO l);
+    /// <summary>Over everything, in the middle at the top of a screen. The keyboard stays where it is.</summary>
+    /// <param name="width">In points, as WPF counts.</param>
+    public static void PutAtTop(IntPtr h, IntPtr monitor, double width)
+    {
+        var work = WorkArea(monitor);
+        double k = ScaleOf(monitor);
+        SetWindowPos(h, -1, work.Left + (work.Width - (int)(width * k)) / 2, work.Top + (int)(40 * k), 0, 0, 0x1 | 0x10);
+    }
+    /// <summary>When the mouse or the keyboard was touched for the last time. Only for comparing with an earlier answer.</summary>
+    public static uint LastInput() { var l = new LASTINPUTINFO { Size = 8 }; GetLastInputInfo(ref l); return l.Time; }
     [DllImport("user32.dll")] public static extern IntPtr RegisterSuspendResumeNotification(IntPtr h, uint flags);
     [DllImport("user32.dll")] public static extern bool UnregisterSuspendResumeNotification(IntPtr registration);
     [DllImport("user32.dll")] public static extern IntPtr RegisterPowerSettingNotification(IntPtr h, ref Guid setting, uint flags);

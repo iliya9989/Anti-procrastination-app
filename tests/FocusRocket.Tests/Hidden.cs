@@ -21,8 +21,9 @@ sealed class Hidden : IDisposable
 {
     static readonly Lazy<Dispatcher> Ui = new(() =>
     {
+        // Not the program itself: WPF starts it as soon as the queue begins to work, and its real window would open in front of the person
         Dispatcher? d = null; var ready = new ManualResetEventSlim();
-        var t = new Thread(() => { new App.App(new Options(Path.GetTempPath(), false, 0, 1, new HashSet<uint> { 4 }, true, false, 47881, true)) { ShutdownMode = ShutdownMode.OnExplicitShutdown }.InitializeComponent(); d = Dispatcher.CurrentDispatcher; ready.Set(); Dispatcher.Run(); }) { IsBackground = true };
+        var t = new Thread(() => { new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }.Resources.MergedDictionaries.Add(new() { Source = new("pack://application:,,,/FocusRocket;component/Ui/Theme.xaml") }); d = Dispatcher.CurrentDispatcher; ready.Set(); Dispatcher.Run(); }) { IsBackground = true };
         t.SetApartmentState(ApartmentState.STA); t.Start(); ready.Wait(); return d!;
     });
 
@@ -39,11 +40,13 @@ sealed class Hidden : IDisposable
     public FrameworkElement Root => (FrameworkElement)Window.Content;
     public double Width { get; set; } = 1200; public double Height { get; set; } = 761;
 
-    Hidden(Action<Store>? prepare) { using (var s = new Store(_dir, "ru")) prepare?.Invoke(s); Controller = new(new Options(_dir, false, 0, 1, new HashSet<uint> { 4 }, true, false, 47881, true), Dispatcher.CurrentDispatcher); Window = Fresh(); Layout(); }
+    Hidden(Action<Store>? prepare) { using (var s = new Store(_dir, "ru")) prepare?.Invoke(s); Controller = new(new Options(_dir, false, 0, 1, new HashSet<uint> { 4 }, true, false, 47881, true), Dispatcher.CurrentDispatcher); Window = Fresh(); Layout(); NothingIsShown(); }
     // A window that is never shown does not know its scale, and without it WPF cannot measure text
     MainWindow Fresh() { var w = new MainWindow(Controller); VisualTreeHelper.SetRootDpi(w, new DpiScale(1, 1)); return w; }
     public void Again() { Window.Close(); Window = Fresh(); }
-    public void Dispose() { Window.Close(); Controller.Dispose(); try { Directory.Delete(_dir, true); } catch (IOException) { } }
+    /// <summary>Once a window did appear here, right in the middle of a flight of the person. So Windows is asked, and not only WPF.</summary>
+    static void NothingIsShown() => Assert.DoesNotContain(new App.Platform.WindowWatcher().Scan(0), w => w.Process == Environment.ProcessId && w.Bounds.Width > 60);
+    public void Dispose() { NothingIsShown(); Window.Close(); Controller.Dispose(); try { Directory.Delete(_dir, true); } catch (IOException) { } }
 
     public void Layout(int pump = 30) { Window.ApplyTemplate(); for (int i = 0; i < 2; i++) { Root.Measure(new Size(Width, Height)); Root.Arrange(new Rect(0, 0, Width, Height)); Root.UpdateLayout(); Pump(pump); } Assert.False(Window.IsVisible, "the window is never shown"); }
     public static void Pump(int ms) { var f = new DispatcherFrame(); var t = new DispatcherTimer(TimeSpan.FromMilliseconds(ms), DispatcherPriority.Background, (_, _) => f.Continue = false, Dispatcher.CurrentDispatcher); t.Start(); Dispatcher.PushFrame(f); t.Stop(); }

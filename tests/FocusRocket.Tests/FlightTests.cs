@@ -10,7 +10,7 @@ public class FlightTests
 
     static (Flight f, List<FlightEvent> log) New(int minutes = 50, bool trial = false)
     {
-        var f = Flight.Start(1, "Algebra", minutes, trial, new DateTimeOffset(2026, 12, 30, 10, 0, 0, TimeSpan.Zero));
+        var f = new Flight(Flight.Start(1, "Algebra", minutes, trial, new DateTimeOffset(2026, 12, 30, 10, 0, 0, TimeSpan.Zero)).Data) { AsksIfHere = false }; // whether the person is here is asked in PresenceTests
         var log = new List<FlightEvent>(); f.Happened += log.Add;
         return (f, log);
     }
@@ -77,8 +77,8 @@ public class FlightTests
 
     [Fact] public void Pause_lifts_the_control_and_ends_by_itself()
     {
-        var (f, log) = New(); Assert.True(f.TryPause()); Show(f, Telegram); Run(f, 299); Assert.Equal(FlightState.Paused, f.Data.State); Assert.Contains(FlightEvent.PauseEndsSoon, log);
-        Run(f, 1); Assert.Equal(FlightState.Flying, f.Data.State); Assert.Equal(0, f.Data.Studied.TotalSeconds); Run(f, 2); Assert.Equal(FlightState.Warning, f.Data.State); Assert.Equal(20, f.Data.CountdownLeft.TotalSeconds);
+        var (f, log) = New(); Assert.True(f.TryPause()); Show(f, Telegram); Run(f, 299); Assert.Equal(FlightState.Paused, f.Data.State);
+        Run(f, 1); Assert.Equal((FlightState.Returning, 30.0, false), (f.Data.State, f.Data.PauseLeft.TotalSeconds, f.Data.AfterRest)); Assert.Equal(FlightEvent.Returning, log[^1]); Run(f, 29); Assert.Equal(FlightState.Returning, f.Data.State); Run(f, 1); Assert.Equal(FlightEvent.PauseEnded, log[^1]); Assert.Equal(FlightState.Flying, f.Data.State); Assert.Equal(0, f.Data.Studied.TotalSeconds); Run(f, 2); Assert.Equal(FlightState.Warning, f.Data.State); Assert.Equal(20, f.Data.CountdownLeft.TotalSeconds);
     }
 
     [Fact] public void Extra_pause_is_refused_and_two_pauses_may_go_in_a_row() { var (f, _) = New(60); Assert.True(f.TryPause()); f.EndPause(); Assert.True(f.TryPause()); f.EndPause(); Assert.False(f.TryPause()); Assert.Equal(FlightState.Flying, f.Data.State); }
@@ -103,7 +103,7 @@ public class FlightTests
     [Fact] public void Sleep_freezes_the_countdown_the_pause_and_the_timer()
     {
         var (f, _) = New(); Show(f, Telegram); Run(f, 2 + 5); f.SetAsleep(true); Run(f, 3600); f.SetAsleep(false); Assert.Equal(15, f.Data.CountdownLeft.TotalSeconds, 6);
-        Run(f, 5); Assert.Equal(15, f.Data.CountdownLeft.TotalSeconds, 6); Run(f, 1); Assert.Equal(14, f.Data.CountdownLeft.TotalSeconds, 6); // the screens light up, and then it goes on from the same place
+        Run(f, 5); Assert.Equal(15, f.Data.CountdownLeft.TotalSeconds, 6); f.Touched(); Run(f, 1); Assert.Equal(14, f.Data.CountdownLeft.TotalSeconds, 6); // the screens light up, the person is back, and it goes on from the same place
         f.TryPause(); f.SetAsleep(true); Run(f, 3600); Assert.Equal(300, f.Data.PauseLeft.TotalSeconds);
     }
 
@@ -111,10 +111,26 @@ public class FlightTests
     [Fact] public void After_sleep_there_is_time_to_see_the_warning()
     {
         var (f, log) = New(); Show(f, Telegram); Run(f, 2 + 16); Assert.Equal(4, f.Data.CountdownLeft.TotalSeconds, 6); f.SetAsleep(true); Run(f, 600); f.SetAsleep(false); log.Clear(); Assert.True(f.Asleep); Assert.Equal(5, f.Waking.TotalSeconds);
-        Run(f, 4.75); Assert.True(f.Asleep); Run(f, .25); Assert.False(f.Asleep); Assert.Equal(10, f.Data.CountdownLeft.TotalSeconds, 6); Assert.Contains(FlightEvent.WarningAgain, log); Run(f, 9.75); Assert.Equal(FlightState.Warning, f.Data.State); Run(f, .25); Assert.Equal(FlightState.Broken, f.Data.State);
+        Run(f, 4.75); Assert.True(f.Asleep); Run(f, .25); Assert.False(f.Asleep); f.Touched(); Assert.Equal(10, f.Data.CountdownLeft.TotalSeconds, 6); Assert.Contains(FlightEvent.WarningAgain, log); Run(f, 9.75); Assert.Equal(FlightState.Warning, f.Data.State); Run(f, .25); Assert.Equal(FlightState.Broken, f.Data.State);
     }
 
-    [Fact] public void After_sleep_the_reserve_still_counts() { var (f, _) = New(); f.Data.ReserveLeft = TimeSpan.FromSeconds(6); Show(f, Telegram); Run(f, 2 + 2); f.SetAsleep(true); Run(f, 60); f.SetAsleep(false); Run(f, 5); Assert.Equal(4, f.Data.CountdownLeft.TotalSeconds, 6); }
+    [Fact] public void After_sleep_the_reserve_still_counts() { var (f, _) = New(); f.Data.ReserveLeft = TimeSpan.FromSeconds(6); Show(f, Telegram); Run(f, 2 + 2); f.SetAsleep(true); Run(f, 60); f.SetAsleep(false); Run(f, 5); f.Touched(); Assert.Equal(4, f.Data.CountdownLeft.TotalSeconds, 6); }
+
+    /// <summary>Seen on the laptop: the mouse was still moving, so the laptop slept for 0.7 seconds, and the countdown ran out behind dark monitors while the person thought that it was asleep.</summary>
+    [Fact] public void A_laptop_that_has_woken_up_by_itself_waits_for_the_person()
+    {
+        var (f, log) = New(); Show(f, Telegram); Run(f, 2 + 5); f.SetAsleep(true); Run(f, .75); f.SetAsleep(false); f.Touched(); Run(f, 4); f.Touched(); Run(f, 1); Assert.False(f.Asleep); Assert.True(f.AwaitsPerson); log.Clear(); // the movement that woke it up does not count
+        double studied = f.Data.Studied.TotalSeconds; Run(f, 1800); Assert.Equal((FlightState.Warning, 15.0, studied), (f.Data.State, f.Data.CountdownLeft.TotalSeconds, f.Data.Studied.TotalSeconds)); Assert.Empty(log);
+        f.Touched(); Assert.False(f.AwaitsPerson); Assert.Equal([FlightEvent.WarningAgain], log); f.Touched(); Assert.Single(log); Run(f, 14.75); Assert.Equal(FlightState.Warning, f.Data.State); Run(f, .25); Assert.Equal(FlightState.Broken, f.Data.State);
+    }
+
+    [Fact] public void A_window_that_appears_after_sleep_waits_for_the_person_too()
+    {
+        var (f, log) = New(); Run(f, 60); f.SetAsleep(true); Run(f, 100); f.SetAsleep(false); Run(f, 5); Assert.False(f.AwaitsPerson); Run(f, 10); Assert.Equal(70, f.Data.Studied.TotalSeconds, 6); // without a forbidden window nothing waits
+        Show(f, Telegram); Run(f, 2 + 300); Assert.True(f.AwaitsPerson); Assert.Equal(20, f.Data.CountdownLeft.TotalSeconds, 6); f.Touched(); Run(f, 1); Assert.Equal(19, f.Data.CountdownLeft.TotalSeconds, 6); Assert.Equal(FlightEvent.WarningAgain, log[^1]);
+    }
+
+    [Fact] public void The_first_touch_after_sleep_is_enough() { var (f, _) = New(); f.SetAsleep(true); f.SetAsleep(false); Run(f, 5); f.Touched(); Show(f, Telegram); Run(f, 2 + 1); Assert.False(f.AwaitsPerson); Assert.Equal(19, f.Data.CountdownLeft.TotalSeconds, 6); }
 
     [Fact] public void A_window_closed_while_the_laptop_was_waking_up_is_forgiven() { var (f, log) = New(); Show(f, Telegram); Run(f, 2 + 5); f.SetAsleep(true); Run(f, 60); f.SetAsleep(false); Run(f, 5); Show(f); Assert.Equal(FlightState.Flying, f.Data.State); Assert.Equal(FlightEvent.WarningCleared, log[^1]); }
 

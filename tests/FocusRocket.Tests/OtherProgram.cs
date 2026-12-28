@@ -55,12 +55,13 @@ sealed class OtherProgram : IDisposable
 
     /// <summary>On the screen and over the other windows: the person's own windows may be anywhere.</summary>
     public void Show() { Native.ShowWindowAsync(Handle, 9); Native.SetWindowPos(Handle, -1, 0, 0, 0, 0, 0x13); AppDriver.Until(() => !Hidden, "the window is on the screen", 2); }
-    public void Hide() { Native.ShowWindowAsync(Handle, 6); AppDriver.Until(() => Hidden, "the window is minimised", 2); }
+    /// <summary>A program that has only just started may show its window once more after it was asked to minimise it, so it is asked until it obeys.</summary>
+    public void Hide() { Native.ShowWindowAsync(Handle, 6); AppDriver.Until(() => { if (Hidden) return true; Native.ShowWindowAsync(Handle, 6); return false; }, "the window is minimised", 3); }
     public void Move(int x, int y, int w, int h) => Native.SetWindowPos(Handle, -1, x, y, w, h, 0x10);
     public bool Hidden => Native.IsIconic(Handle);
     public bool Alive => !_p.HasExited;
-    /// <summary>Gives it the keyboard.</summary>
-    public void Activate() { Keys.Tap(0x12); Native.SetForegroundWindow(Handle); AppDriver.Until(() => Native.GetForegroundWindow() == Handle, "the window is active", 2); }
+    /// <summary>Gives it the keyboard. On a desktop nobody sees there is no keyboard to give.</summary>
+    public void Activate() { if (Quiet.Aside) return; Keys.Tap(0x12); Native.SetForegroundWindow(Handle); AppDriver.Until(() => Native.GetForegroundWindow() == Handle, "the window is active", 2); }
     public void Ask(int message) => PostMessageW(Handle, 0x8000 + (uint)message, 0, 0);
     [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint message, IntPtr w, IntPtr l);
 

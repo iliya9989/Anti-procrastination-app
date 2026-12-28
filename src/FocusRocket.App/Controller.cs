@@ -16,7 +16,7 @@ public sealed record FlightResult(bool Arrived, BreakReason? Reason, string Reas
 /// </summary>
 public sealed class Controller : IDisposable
 {
-    static readonly TimeSpan Step = TimeSpan.FromMilliseconds(250), SaveEvery = TimeSpan.FromSeconds(10), RetryAfter = TimeSpan.FromSeconds(3), Gap = TimeSpan.FromSeconds(5), StuckAfter = TimeSpan.FromSeconds(1.5);
+    static readonly TimeSpan Step = TimeSpan.FromMilliseconds(250), SaveEvery = TimeSpan.FromSeconds(10), RetryAfter = TimeSpan.FromSeconds(3), Gap = TimeSpan.FromSeconds(5), StuckAfter = TimeSpan.FromSeconds(1.5), QuietMoment = TimeSpan.FromMinutes(2), ListenEvery = TimeSpan.FromSeconds(3);
 
     readonly Dispatcher _ui;
     readonly DispatcherTimer _timer;
@@ -29,14 +29,18 @@ public sealed class Controller : IDisposable
     string _seen = "";
     readonly Dictionary<(int Peer, long Window), long> _allowedTabs = [];
     AccessPolicy? _policy;
-    TimeSpan _last, _saved, _returnedAt, _asked;
-    bool _locked, _returned, _unsaved, _awake;
+    TimeSpan _last, _saved, _returnedAt, _asked, _listened;
+    TimeSpan? _heard;
+    bool _locked, _returned, _unsaved, _awake, _byHand;
+    readonly bool _asksIfHere;
     int _restarts;
-    (DateTimeOffset At, TimeSpan From, string[] Names)? _warning;
+    uint _touch;
+    (DateTimeOffset At, TimeSpan From, string[] Names)? _warning; // From is what the countdown had already taken: sleep and waiting are not distraction
 
     public Store Store { get; }
     public bool Mute { get; }
     public bool Quiet { get; }
+    public uint Key { get; }
     public ChromeLink Chrome { get; }
     public Sounds Sounds { get; } = new();
     public Flight? Flight { get; private set; }
@@ -50,10 +54,10 @@ public sealed class Controller : IDisposable
 
     public Controller(Options options, Dispatcher ui)
     {
-        _ui = ui; _speed = options.Speed; _only = options.Only; _restarts = options.Restarts;
+        _ui = ui; _speed = options.Speed; _only = options.Only; _restarts = options.Restarts; _asksIfHere = options.Only is null || options.Still;
         Store = new(options.Folder);
         Loc.Use(Store.Setting("language"));
-        Mute = options.Mute; Quiet = options.Quiet;
+        Mute = options.Mute; Quiet = options.Quiet; Key = options.Key;
         if (Mute) Sounds.Volume = 0;
         bool newFiles = Extension.Prepare(options.Folder);
         if (options.Trace) _trace = s => File.AppendAllText(Path.Combine(options.Folder, "trace.log"), $"{DateTime.Now:HH:mm:ss.fff} {s}\n");
@@ -91,11 +95,11 @@ public sealed class Controller : IDisposable
         bool trial = Store.IsTrial;
         var f = rounds > 0 ? Flight.StartPomodoro(subject.Id, subject.Name, rounds, trial, DateTimeOffset.Now) : Flight.Start(subject.Id, subject.Name, minutes, trial, DateTimeOffset.Now);
         f.Data.HadLink = Chrome.Connected;
-        Continue(f);
+        Resume(f.Data);
     }
 
     public FlightData? Unfinished() => Store.LoadCurrent();
-    public void Resume(FlightData data) => Continue(new Flight(data));
+    public void Resume(FlightData data) => Continue(new Flight(data) { AsksIfHere = _asksIfHere });
 
     /// <summary>Refusing to go on with an unfinished flight is an early stop.</summary>
     public void GiveUp(FlightData data) { Attach(new Flight(data)); Flight!.Break(BreakReason.Stopped); }
@@ -114,10 +118,10 @@ public sealed class Controller : IDisposable
 
     void Attach(Flight f)
     {
-        Flight = f; Stuck = false; _returned = false; _unsaved = false; _warning = null; _allowedTabs.Clear(); Screen = new([], null, []);
+        Flight = f; Stuck = false; _returned = false; _unsaved = false; _warning = null; _heard = null; _allowedTabs.Clear(); Screen = new([], null, []);
         _policy = PolicyFor(f.Data.SubjectId, f.Data.Permits);
         f.Happened += OnFlight;
-        if (f.Data.State == FlightState.Warning) _warning = (DateTimeOffset.Now, _clock.Elapsed, []);
+        if (f.Data.State == FlightState.Warning) _warning = (DateTimeOffset.Now, f.Data.SpentNow, []);
         f.SetAsleep(_power.Asleep || _locked);
     }
 
@@ -137,10 +141,14 @@ public sealed class Controller : IDisposable
         if (File.Exists(trap)) { File.Delete(trap); throw new InvalidOperationException("проверка сбоя"); }
 #endif
         if (dt > Gap) dt = TimeSpan.Zero; // it was sleep or a hang, not study
-        if (_speed != 1 && f.Violators.Count == 0) dt *= _speed;
+        if (_speed != 1 && f.Violators.Count == 0) dt *= f.Data.State is FlightState.RoundOver or FlightState.Returning ? Math.Min(_speed, 10) : _speed; // a test has to see the half-minutes too
         f.Tick(dt, DateOnly.FromDateTime(DateTime.Now)); // this time belongs to what was on the screen until now, so it is counted before a new look
         if (f.Finished) return;
-        if (!f.Asleep) Look(f); // behind the lock screen there is nothing to look at
+        uint touch = LastTouch();
+        bool touched = touch != _touch;
+        _touch = touch;
+        // Behind the lock screen there is nothing to look at. The touch comes after the look: it may have been the one that closed the window
+        if (!f.Asleep) { Look(f); if (touched) f.Touched(); }
         if (now - _saved > (_unsaved ? RetryAfter : SaveEvery))
         {
             Save();
@@ -149,6 +157,14 @@ public sealed class Controller : IDisposable
         }
         if (_returned && now - _returnedAt > StuckAfter) { Stuck = f.Data.State == FlightState.Warning; _returned = false; }
         Ticked?.Invoke();
+    }
+
+    static uint LastTouch()
+    {
+#if DEBUG
+        if (TestDoor.Touches is { } n) return n;
+#endif
+        return Native.LastInput();
     }
 
     void Look(Flight f)
@@ -164,18 +180,44 @@ public sealed class Controller : IDisposable
         foreach (var w in Screen.Allowed) _allowedTabs[(w.Peer, w.Id)] = w.TabId;
         f.SetTechnical(_unsaved ? Loc.T("hold.save") : Screen.Technical);
         f.SetViolators([.. Screen.Findings.Select(x => x.Violator)]);
+        f.Watching = IsWatching(f);
+    }
+
+    /// <summary>An allowed video that can be seen and heard, in Chrome or in another program. A quiet moment of a lecture is not its end.</summary>
+    bool IsWatching(Flight f)
+    {
+        if (f.Still < Flight.StillLimit - QuietMoment) return false; // nobody is going to be asked yet
+        var now = _clock.Elapsed;
+        if (Screen.Playing) _heard = now;
+        else if (now - _listened > ListenEvery) { _listened = now; if (Listener.Hears(Screen.Programs)) _heard = now; }
+        return now - _heard < QuietMoment;
     }
 
     /// <summary>Removes everything forbidden from the screen. Nothing is closed.</summary>
     public void BackToStudy()
     {
+        if (Flight is { Data.State: FlightState.Returning }) { Next(); return; } // the same keys: the person is ready to study
         if (Flight is not { Data.State: FlightState.Warning or FlightState.Flying } f || f.Violators.Count == 0) return;
+        PutAway(f);
+        _returned = true; _returnedAt = _clock.Elapsed;
+    }
+
+    void PutAway(Flight f)
+    {
         foreach (var (w, tab) in Screen.Findings.Where(x => f.Violators.Any(v => v.Key == x.Violator.Key)).SelectMany(x => x.Windows))
         {
             if (tab is not null && _allowedTabs.TryGetValue((tab.Peer, tab.Id), out long good) && (good != tab.TabId || tab.Beside.Count > 0)) Chrome.ShowTab(tab, good);
             else Native.Minimise(w.Handle);
         }
-        _returned = true; _returnedAt = _clock.Elapsed;
+    }
+
+    /// <summary>The person does not wait for the end of a pause, of a rest or of the half-minutes around them. What is not allowed is put away before study.</summary>
+    public void Next()
+    {
+        if (Flight is not { OnBreak: true } f) return;
+        _byHand = true;
+        if (f.Data.State == FlightState.RoundOver) f.StartRest(); else { PutAway(f); f.EndPause(); }
+        _byHand = false;
     }
 
     public void Permit(string key)
@@ -202,7 +244,6 @@ public sealed class Controller : IDisposable
 
     /// <summary>False when no pauses are left and the person has to decide.</summary>
     public bool Pause() { if (Flight is not { } f) return true; if (f.Data.State == FlightState.Warning && f.Data.PausesLeft > 0) CloseWarning("pause"); return f.TryPause(); }
-    public void EndPause() => Flight?.EndPause();
     public void Break(BreakReason reason) { CloseWarning("broken"); Flight?.Break(reason); }
 
     void OnFlight(FlightEvent e)
@@ -211,11 +252,13 @@ public sealed class Controller : IDisposable
         switch (e)
         {
             case FlightEvent.WarningStarted: Stuck = false; _returned = false; OpenWarning(f); Sounds.Play(Signal.Warning); break;
-            case FlightEvent.WarningAgain: Sounds.Play(Signal.Warning); break; // after sleep
+            case FlightEvent.WarningAgain: Sounds.Play(Signal.Warning); break; // the person is back after sleep
             case FlightEvent.WarningCleared: Stuck = false; CloseWarning("cleared"); break;
             case FlightEvent.TrialWouldBreak: CloseWarning("trial"); break;
-            case FlightEvent.RestStarted: Sounds.Play(Signal.Rest); break;
-            case FlightEvent.RestEnded: Sounds.Play(Signal.Back); break;
+            case FlightEvent.RoundEnded: Sounds.Play(Signal.Rest); break;
+            case FlightEvent.Returning: Sounds.Play(Signal.Back); break;
+            case FlightEvent.Asked: Sounds.Play(Signal.Knock); break;
+            case FlightEvent.RestEnded or FlightEvent.PauseEnded: if (!_byHand) Sounds.Play(Signal.Back); break; // nobody has pressed the button, and the timer goes already
             case FlightEvent.Arrived or FlightEvent.Broken: Finish(f); return;
         }
         KeepAwake();
@@ -223,13 +266,13 @@ public sealed class Controller : IDisposable
         Happened?.Invoke(e);
     }
 
-    void OpenWarning(Flight f) => _warning = (DateTimeOffset.Now, _clock.Elapsed, [.. f.Violators.Select(v => v.LogName).Distinct()]);
+    void OpenWarning(Flight f) => _warning = (DateTimeOffset.Now, f.Data.SpentNow, [.. f.Violators.Select(v => v.LogName).Distinct()]);
 
     void CloseWarning(string outcome)
     {
         if (_warning is not { } w || Flight is not { } f) return;
         _warning = null;
-        try { foreach (var name in w.Names) Store.AddViolation(f.Data.Id, name, w.At, (_clock.Elapsed - w.From).TotalSeconds, outcome); }
+        try { foreach (var name in w.Names) Store.AddViolation(f.Data.Id, name, w.At, (f.Data.SpentNow - w.From).TotalSeconds, outcome); }
         catch (SqliteException) { } // a line of the journal is not worth a flight
     }
 
@@ -261,10 +304,10 @@ public sealed class Controller : IDisposable
     void OnEnding(object? s, SessionEndingEventArgs e) => _ui.Invoke(Save);
     void Hold() { _last = _clock.Elapsed; Flight?.SetAsleep(_power.Asleep || _locked); KeepAwake(); Save(); }
 
-    /// <summary>During a flight the laptop does not fall asleep by itself: the person may be studying from paper. On a pause and behind the lock screen it may.</summary>
+    /// <summary>During a flight the laptop does not fall asleep by itself: the person may be studying from paper. On a pause, behind the lock screen and when there is nobody in front of it, it may.</summary>
     void KeepAwake()
     {
-        _awake = Flight is { Finished: false } f && (!f.Asleep || f.Waking > TimeSpan.Zero) && f.Data.State != FlightState.Paused;
+        _awake = Flight is { Finished: false } f && (!f.Asleep || f.Waking > TimeSpan.Zero) && !f.AwaitsPerson && !f.Away && f.Data.State != FlightState.Paused;
         Native.SetThreadExecutionState(_awake ? 0x80000003 : 0x80000000);
     }
 

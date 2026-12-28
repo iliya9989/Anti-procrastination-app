@@ -21,11 +21,11 @@ sealed class ChromeDriver : IDisposable
     }
     string Answer() { using var d = JsonDocument.Parse(_node.StandardOutput.ReadLine() ?? throw new IOException("Chrome is gone")); return d.RootElement.TryGetProperty("ok", out var v) ? v.ToString() : throw new IOException(d.RootElement.ToString()); }
     string Do(string what, string? tab = null, string? url = null, string? js = null) { _node.StandardInput.WriteLine(JsonSerializer.Serialize(new { @do = what, tab, url, js })); _node.StandardInput.Flush(); return Answer(); }
-    public string Open(string url) => Do("open", url: url.StartsWith("http") ? url : $"http://{url.Split('/')[0]}.localhost:47890/{string.Join('/', url.Split('/').Skip(1))}");
+    public string Open(string url) => Do("open", url: url.StartsWith("http") ? url : $"http://{url.Split('/')[0]}.localhost:{Quiet.Web}/{string.Join('/', url.Split('/').Skip(1))}");
     public string OpenAny(string url) => Do("open", url: url);
     public void Activate(string tab) => Do("activate", tab);
     /// <summary>In a window where the extension does not work.</summary>
-    public string Incognito(string url) => Do("incognito", url: $"http://{url.Split('/')[0]}.localhost:47890/{string.Join('/', url.Split('/').Skip(1))}");
+    public string Incognito(string url) => Do("incognito", url: $"http://{url.Split('/')[0]}.localhost:{Quiet.Web}/{string.Join('/', url.Split('/').Skip(1))}");
     /// <summary>All its windows, also those that lie under others.</summary>
     public List<IntPtr> Windows { get { var res = new List<IntPtr>(); Native.EnumWindows((h, _) => { Native.GetWindowThreadProcessId(h, out uint pid); if (pid == Id && Native.IsWindowVisible(h) && Native.ClassName(h) == "Chrome_WidgetWin_1" && Native.Title(h).Length > 0 && Native.GetAncestor(h, 3) == h) res.Add(h); return true; }, 0); return res; } }
     public void Close(string tab) => Do("close", tab);
@@ -78,7 +78,7 @@ public class ScreenChromeTests
         Native.Minimise(c.Window); AppDriver.Until(() => a.Text("Time") != stands, "the flight goes on without Chrome");
         a.Click("StopButton"); a.Click("Сорвать полёт"); a.Text("ResultTitle"); Assert.True(a.Shows("В белый список")); AppDriver.Shot("Focus Rocket", "result-broken");
         // The journal has the names of sites and never the pages
-        AppDriver.KillAll(); string all = string.Concat(Directory.GetFiles(a.Data, "focus-rocket.db*").Select(f => File.ReadAllText(f, System.Text.Encoding.Latin1))); Assert.Contains("chat.localhost", all); foreach (var page in new[] { "/room", "/lesson", "two.localhost/x", "stop.localhost/x", ":47890" }) Assert.DoesNotContain(page, all);
+        AppDriver.KillAll(); string all = string.Concat(Directory.GetFiles(a.Data, "focus-rocket.db*").Select(f => File.ReadAllText(f, System.Text.Encoding.Latin1))); Assert.Contains("chat.localhost", all); foreach (var page in new[] { "/room", "/lesson", "two.localhost/x", "stop.localhost/x", ":" + Quiet.Web }) Assert.DoesNotContain(page, all);
     }
 
     [Fact] public void YouTube_by_channel()

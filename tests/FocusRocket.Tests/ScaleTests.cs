@@ -26,9 +26,11 @@ public class ScaleTests
         ("1366x768-100", 1366, 720, 1), ("1920x1080-125", 1536, 816, 1.25), ("1920x1080-150", 1280, 672, 1.5), ("2560x1600-200", 1280, 752, 2), ("big-125", 1216, 800, 1.25), ("big-150", 1216, 800, 1.5),
     ];
 
-    [Fact] public void Nothing_is_cut_off_at_any_scale()
+    [Fact] public void Nothing_is_cut_off_in_Russian() => NothingIsCutOff("ru");
+    [Fact] public void Nothing_is_cut_off_in_English() => NothingIsCutOff("en");
+    static void NothingIsCutOff(string language)
     {
-        var bad = new List<string>(); Hidden.Run(h => { foreach (string language in new[] { "ru", "en" }) { h.Store.SetSetting("language", language); Loc.Use(language); foreach (var s in Screens) Walk(h, language, s, bad); } }, Fill);
+        var bad = new List<string>(); Hidden.Run(h => { h.Store.SetSetting("language", language); Loc.Use(language); foreach (var s in Screens) Walk(h, language, s, bad); }, Fill);
         Assert.True(bad.Count == 0, string.Join("\n", bad.Distinct().Take(40)));
     }
 

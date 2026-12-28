@@ -145,7 +145,9 @@ public class SleepTests
             {
                 const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic; using var c = new App.Controller(new(dir, false, 0, 1, new HashSet<uint> { 4 }, true, false, 47886, true), System.Windows.Threading.Dispatcher.CurrentDispatcher); var power = (PowerWatch)typeof(App.Controller).GetField("_power", hidden)!.GetValue(c)!;
                 Assert.Equal(0u, Asked()); typeof(App.Controller).GetMethod("Attach", hidden)!.Invoke(c, [Flight.Start(1, "Algebra", 50, false, DateTimeOffset.Now)]); typeof(App.Controller).GetMethod("KeepAwake", hidden)!.Invoke(c, []); Assert.Equal(3u, Asked()); // the same as at the start of a flight, only without the watchdog
-                Assert.True(c.Pause()); Assert.Equal(0u, Asked()); c.EndPause(); Assert.Equal(3u, Asked()); Say(power, 4); Assert.True(c.Flight!.Asleep); Assert.Equal(0u, Asked()); Say(power, 0x12); Assert.True(c.Flight!.Waking > TimeSpan.Zero); Assert.Equal(3u, Asked()); c.Break(BreakReason.Stopped); Assert.Null(c.Flight); Assert.Equal(0u, Asked());
+                Assert.True(c.Pause()); Assert.Equal(0u, Asked()); c.Next(); Assert.Equal(3u, Asked()); Say(power, 4); Assert.True(c.Flight!.Asleep); Assert.Equal(0u, Asked()); Say(power, 0x12); Assert.True(c.Flight!.Waking > TimeSpan.Zero); Assert.Equal(3u, Asked());
+                void Pass(double seconds) { for (double s = 0; s < seconds; s += .25) c.Flight!.Tick(TimeSpan.FromSeconds(.25), new DateOnly(2026, 12, 27)); } Pass(5); c.Flight!.SetViolators([new("app:chat.exe", "Chat", "", null)]); Pass(3); Assert.True(c.Flight!.AwaitsPerson); Say(power, 4); Say(power, 0x12); Assert.Equal(3u, Asked()); Pass(5); Assert.True(c.Flight!.AwaitsPerson); Assert.Equal(0u, Asked()); c.Flight!.Touched(); Assert.Equal(3u, Asked()); // it has woken up by itself: it may sleep again until somebody comes
+                c.Break(BreakReason.Stopped); Assert.Null(c.Flight); Assert.Equal(0u, Asked());
             }
             catch (Exception e) { failed = e; }
         });

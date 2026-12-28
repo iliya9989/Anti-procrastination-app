@@ -17,6 +17,7 @@ public partial class App(Options options) : Application
     MainWindow _main = null!;
     MiniWindow? _mini;
     WarningWindow? _warning;
+    TurnWindow? _turn;
     AskWindow? _ask;
     global::System.Windows.Forms.NotifyIcon? _tray;
     bool _crashed;
@@ -33,6 +34,9 @@ public partial class App(Options options) : Application
         ThreadPool.RegisterWaitForSingleObject(_show, (_, _) => Dispatcher.BeginInvoke(ShowUp), null, -1, false);
 
         DispatcherUnhandledException += (_, x) => Crash(x.Exception);
+#if DEBUG
+        if (options.Door) Platform.TestDoor.Open();
+#endif
         AppDomain.CurrentDomain.UnhandledException += (_, x) => Crash(x.ExceptionObject as Exception);
         _c = new(options, Dispatcher);
         _c.Happened += OnFlight; _c.Ticked += Refresh; _c.Finished += OnFinished;
@@ -75,24 +79,32 @@ public partial class App(Options options) : Application
         _tray = new() { Icon = global::System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!), Visible = true, Text = Loc.T("tray.flying") };
         _tray.MouseClick += (_, _) => _mini?.Bring();
         Refresh();
-        if (_c.Flight?.Data.State == FlightState.Warning) ShowWarning();
+        ShowOver();
     }
 
     void Refresh()
     {
         _mini?.Refresh();
         if (_warning is { IsVisible: true }) _warning.Refresh();
+        if (_turn is { IsVisible: true }) _turn.Refresh();
         if (_tray is not null && _c.Flight is { } f) _tray.Text = f.Data.State == FlightState.Resting ? Loc.T("tray.rest", Texts.Clock(f.Data.PauseLeft)) : Loc.T("tray.left", Texts.Clock(f.TimeLeft));
     }
 
     void OnFlight(FlightEvent e)
     {
         if (e == FlightEvent.TrialWouldBreak) _mini?.Say(Loc.T("say.trial"), 10);
-        if (e == FlightEvent.PauseEndsSoon) _mini?.Say(Loc.T(_c.Flight?.Data.State == FlightState.Resting ? "say.restEnds" : "say.pauseEnds"), 30);
-        if (e is FlightEvent.PauseEnded or FlightEvent.RestEnded) _mini?.Hush();
         if (e is FlightEvent.PauseStarted or FlightEvent.RestStarted or FlightEvent.RestEnded) _mini?.Bring(); // even if it was hidden: it has the time left and the way back
-        if (_c.Flight?.Data.State == FlightState.Warning) ShowWarning(); else _warning?.Hide();
+        ShowOver();
         Refresh();
+    }
+
+    /// <summary>What stands over the other windows in this state: the warning, the half-minute around a rest, the question whether the person is here, or nothing.</summary>
+    void ShowOver()
+    {
+        var state = _c.Flight?.Data.State;
+        bool alone = state == FlightState.Flying && _c.Flight is { Asks: true } or { Away: true };
+        if (state == FlightState.Warning) ShowWarning(); else _warning?.Hide();
+        if (alone || state is FlightState.RoundOver or FlightState.Returning) (_turn ??= new(_c)).Appear(); else _turn?.Hide();
     }
 
     void ShowWarning()
@@ -121,7 +133,7 @@ public partial class App(Options options) : Application
 
     void OnFinished(FlightResult r)
     {
-        _ask?.Close(); _warning?.Close(); _warning = null; _mini?.CloseForGood(); _mini = null;
+        _ask?.Close(); _warning?.Close(); _warning = null; _turn?.Close(); _turn = null; _mini?.CloseForGood(); _mini = null;
         if (_tray is not null) { _tray.Visible = false; _tray.Dispose(); _tray = null; }
         _main.ShowResult(r);
     }

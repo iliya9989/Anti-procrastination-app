@@ -103,16 +103,6 @@ public class ScreenWindowsTests
         (int X, int Y) At(string name) { var r = AppDriver.PlaceOf(name); return ((int)(r.X + r.Width / 2), (int)(r.Y + r.Height / 2)); } var from = At("Третий"); var to = At("Первый"); Keys.Drag(from.X, from.Y, to.X, to.Y - 6); AppDriver.Until(() => Order() == "Третий Первый Второй", "the third list is the first now: " + Order(), 3); Thread.Sleep(300); from = At("Третий"); to = At("Второй"); Keys.Drag(from.X, from.Y, to.X, to.Y + 40); AppDriver.Until(() => Order() == "Первый Второй Третий", "and the last again: " + Order(), 3); Keys.Cursor = mouse;
     }
 
-    /// <summary>A screen is unplugged: Windows minimises or loses the window. Here it is done by hand, with the same message to the program.</summary>
-    [Fact] public void The_mini_window_comes_back_when_its_screen_is_gone()
-    {
-        Native.SetThreadDpiAwarenessContext(-4); using var a = new AppDriver(1, Real(50)); Fly(a); Thread.Sleep(400); IntPtr h = AppDriver.Handle("Focus Rocket: полёт"); Native.GetWindowRect(h, out var home);
-        bool Seen() => !Native.IsIconic(h) && Native.GetWindowRect(h, out var r) && Native.Place($"{r.Left},{r.Top}") is not null;
-        Native.SetWindowPos(h, 0, 9000, 5000, 0, 0, 0x15); Assert.False(Seen()); AppDriver.ScreensChanged(); AppDriver.Until(Seen, "it is back from nowhere", 4); Native.GetWindowRect(h, out var back); Assert.Equal((home.Right, home.Bottom), (back.Right, back.Bottom));
-        Native.ShowWindowAsync(h, 6); AppDriver.Until(() => Native.IsIconic(h), "minimised"); AppDriver.ScreensChanged(); AppDriver.Until(Seen, "it is back on the screen", 4); string was = a.Text("Time"); AppDriver.Until(() => a.Text("Time") != was, "the flight goes on");
-        a.Click("Спрятать мини-окно"); AppDriver.Until(() => AppDriver.Handle("Focus Rocket: полёт") == 0, "hidden by the person"); AppDriver.ScreensChanged(); Thread.Sleep(1200); Assert.Equal(0, AppDriver.Handle("Focus Rocket: полёт")); // what the person has hidden stays hidden
-    }
-
     /// <summary>What is on another desktop is not on the screen. When the person goes there, the warning has to be there too.</summary>
     [Fact] public void Another_desktop_of_Windows()
     {

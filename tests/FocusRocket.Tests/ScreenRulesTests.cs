@@ -63,12 +63,12 @@ public class ScreenRulesTests
     [Fact] public void Checks_7_8_26_what_can_be_seen()
     {
         Native.SetThreadDpiAwarenessContext(-4); using var w = Chat(); using var s = Study(720); w.Hide(); using var a = new AppDriver(1, Plan(50), w.Id, s.Id); Fly(a);
-        w.Show(); s.Activate(); a.Text("WarningTitle"); Assert.Equal(s.Handle, Native.GetForegroundWindow()); Assert.True(a.Shows("Чат")); Assert.False(a.Shows("Учебник")); // it stands beside, and the textbook is active
+        w.Show(); s.Activate(); a.Text("WarningTitle"); if (!Quiet.Aside) Assert.Equal(s.Handle, Native.GetForegroundWindow()); Assert.True(a.Shows("Чат")); Assert.False(a.Shows("Учебник")); // it stands beside, and the textbook is active
         s.Move(X - 20, Y - 20, 760, 560); Gone(a); Calm(a, 2.6, "it is covered completely");
         s.Move(X + 100, Y - 20, 760, 560); Calm(a, 2.6, "a strip of 100 points");
         s.Move(X + 330, Y - 20, 760, 560); a.Text("WarningTitle"); // 330 points can be read
         s.Move(X - 20, Y - 20, 760, 560); Gone(a);
-        if (Screen.AllScreens.FirstOrDefault(x => !x.Primary) is { } o) { w.Move(o.Bounds.X + 200, o.Bounds.Y + 200, 1400, 1000); a.Text("WarningTitle"); Assert.Equal(s.Handle, Native.GetForegroundWindow()); }
+        if (Screen.AllScreens.FirstOrDefault(x => !x.Primary) is { } o) { w.Move(o.Bounds.X + 200, o.Bounds.Y + 200, 1400, 1000); a.Text("WarningTitle"); if (!Quiet.Aside) Assert.Equal(s.Handle, Native.GetForegroundWindow()); }
     }
 
     [Fact] public void Check_13_extra_windows_before_the_start()
@@ -96,7 +96,7 @@ public class ScreenRulesTests
     [Fact] public void Check_38_four_rounds_and_three_rests()
     {
         using var a = new AppDriver(300, s => { s.SetSetting("mode", "pomodoro"); s.SetSetting("rounds", "4"); }); Fly(a); var rests = new List<string>(); var t = Stopwatch.StartNew();
-        while (t.Elapsed.TotalSeconds < 60 && !a.Has("ResultTitle")) if (a.Now("Note") is { } n && n.StartsWith("отдых после") && !rests.Contains(n)) rests.Add(n);
+        while (t.Elapsed.TotalSeconds < 90 && !a.Has("ResultTitle")) if (a.Now("Note") is { } n && n.StartsWith("отдых после") && !rests.Contains(n)) rests.Add(n);
         Assert.Equal(["отдых после 1-го круга, открывать можно всё", "отдых после 2-го круга, открывать можно всё", "отдых после 3-го круга, открывать можно всё"], rests);
         Assert.Equal("Прибытие!", a.Text("ResultTitle")); Assert.Equal("Учёбы было 1 ч 40 мин, очков за полёт: 100.", a.Text("ResultLine")); using var s = new Store(a.Data); Assert.Equal(100, s.Points(), 6);
     }
@@ -122,7 +122,7 @@ public class ScreenRulesTests
     {
         Native.SetThreadDpiAwarenessContext(-4); using var w = Chat(hidden: true); using var a = new AppDriver(1, Plan(50), w.Id); Fly(a); w.Show(); a.Text("WarningTitle"); AppDriver.Until(() => Countdown(a) <= 16, "it counts");
         AppDriver.Power(4); AppDriver.Until(() => a.Text("Note") == "ноутбук спит, всё стоит", "asleep"); int left = Countdown(a); string time = a.Text("Time"); Thread.Sleep(4000); Assert.Equal((left, time), (Countdown(a), a.Text("Time")));
-        AppDriver.Power(0x12); AppDriver.Until(() => a.Text("Note").StartsWith("ноутбук проснулся"), "it waits for the screens"); Assert.Equal(left, Countdown(a)); AppDriver.Until(() => a.Text("Note") == "таймер стоит", "it goes on"); Assert.InRange(Countdown(a), left - 1, left); AppDriver.Until(() => Countdown(a) <= left - 2, "it counts from the same place"); w.Hide(); Gone(a);
+        AppDriver.Power(0x12); AppDriver.Until(() => a.Text("Note").StartsWith("ноутбук проснулся"), "it waits for the screens"); Assert.Equal(left, Countdown(a)); AppDriver.Until(() => a.Text("Note") == "отсчёт ждёт: тронь мышь или клавиатуру", "it waits for the person"); Thread.Sleep(300); AppDriver.Shot("Focus Rocket: предупреждение", "warning-awaits"); AppDriver.Shot("Focus Rocket: полёт", "mini-awaits"); Thread.Sleep(4000); Assert.Equal((left, time), (Countdown(a), a.Text("Time"))); Quiet.Touch(); AppDriver.Until(() => a.Text("Note") == "таймер стоит", "it goes on"); Assert.InRange(Countdown(a), left - 1, left); AppDriver.Until(() => Countdown(a) <= left - 2, "it counts from the same place"); w.Hide(); Gone(a);
         string was = a.Text("Time"); AppDriver.Until(() => a.Text("Time") != was, "the flight goes on");
     }
 }

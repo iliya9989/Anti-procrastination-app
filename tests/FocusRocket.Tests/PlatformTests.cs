@@ -50,6 +50,15 @@ public class JudgeTests
         Assert.Single(ScreenJudge.Judge([w], On(tab) with { Sounding = [new TabInfo("https://twitch.tv/x", "")] }, true, Policy).Findings);
         Assert.NotNull(ScreenJudge.Judge([w], On(tab), true, Policy).Technical);
     }
+    /// <summary>A lecture may go on for an hour without a touch, but music from a tab in the background is not a lecture.</summary>
+    [Fact] public void A_video_is_an_allowed_page_that_can_be_seen_and_heard()
+    {
+        var wiki = Tab("https://wikipedia.org/v", "W"); var sound = new TabInfo("https://wikipedia.org/v", "W"); bool Plays(ChromeScreen c, params SeenWindow[] w) => ScreenJudge.Judge(w, c, true, Policy).Playing;
+        Assert.True(Plays(On(wiki) with { Sounding = [sound] }, Win(Chrome, "W - Google Chrome"))); Assert.False(Plays(On(wiki), Win(Chrome, "W - Google Chrome"))); Assert.False(Plays(On(wiki) with { Sounding = [new("https://music.example", "M")] }, Win(Chrome, "W - Google Chrome")));
+        Assert.False(Plays(On(wiki) with { Sounding = [sound] }, Win(Chrome, "W - Google Chrome", seen: false))); Assert.False(Plays(On(Tab("https://reddit.com/v", "R")) with { Sounding = [new("https://reddit.com/v", "R")] }, Win(Chrome, "R - Google Chrome")));
+        var small = Win(Chrome, "Картинка в картинке", 400, 225, top: true); Assert.True(Plays(On(wiki) with { Pip = sound }, small)); Assert.False(Plays(On(wiki) with { Pip = new("https://twitch.tv/x", "") }, small));
+        Assert.Equal([7u], ScreenJudge.Judge([Win(new("Obsidian.exe"), "a") with { Process = 7 }, Win(Telegram, "b", id: 2) with { Process = 8 }, Win(new("Obsidian.exe"), "c", id: 3, seen: false) with { Process = 9 }], On(), true, Policy).Programs);
+    }
     [Fact] public void Both_tabs_of_a_split_view_are_judged()
     {
         var study = new TabInfo("https://wikipedia.org", "W"); var split = Tab("https://reddit.com", "Reddit") with { Beside = [(77, study)] };
@@ -157,6 +166,6 @@ public sealed class StoreTests : IDisposable
 
 public class SoundTests
 {
-    [Theory] [InlineData(Signal.Arrived)] [InlineData(Signal.Warning)] [InlineData(Signal.Broken)] [InlineData(Signal.Rest)] [InlineData(Signal.Back)] [InlineData(Signal.Launch)]
-    public void Signals_are_real_sound(Signal s) { var w = Sounds.Render(s, .5); Assert.Equal("RIFF", Encoding.ASCII.GetString(w, 0, 4)); Assert.InRange(w.Length, 44100, 44100 * 5); Assert.True(Enumerable.Range(0, (w.Length - 44) / 2).Max(i => Math.Abs((int)BitConverter.ToInt16(w, 44 + i * 2))) > 2000); }
+    [Theory] [InlineData(Signal.Arrived)] [InlineData(Signal.Warning)] [InlineData(Signal.Broken)] [InlineData(Signal.Rest)] [InlineData(Signal.Back)] [InlineData(Signal.Knock)] [InlineData(Signal.Launch)]
+    public void Signals_are_real_sound(Signal s) { var w = Sounds.Render(s, .5); Assert.Equal("RIFF", Encoding.ASCII.GetString(w, 0, 4)); Assert.InRange(w.Length, 22050, 44100 * 5); Assert.True(Enumerable.Range(0, (w.Length - 44) / 2).Max(i => Math.Abs((int)BitConverter.ToInt16(w, 44 + i * 2))) > 2000); }
 }

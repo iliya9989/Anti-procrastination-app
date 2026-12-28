@@ -27,11 +27,14 @@ sealed class AppDriver : IDisposable
     /// <param name="prepare">Fills the lists before the program starts.</param>
     public AppDriver(double speed, Action<Store> prepare, params uint[] watch) : this(speed, watch, prepare) { }
     public AppDriver(double speed, params uint[] watch) : this(speed, watch, null) { }
-    AppDriver(double speed, uint[] watch, Action<Store>? prepare) { using (var s = new Store(Data, "ru")) prepare?.Invoke(s); _args = $"--speed {speed.ToString(System.Globalization.CultureInfo.InvariantCulture)} --only {string.Join(',', watch.Append(4u))} --mute --trace --port 47821"; Launch(); }
+    /// <summary>The question whether the person is here comes as in life. In other tests it does not: nobody touches the mouse there.</summary>
+    public static AppDriver Alone(double speed, Action<Store> prepare, params uint[] watch) => new(speed, watch, prepare, " --still");
+    AppDriver(double speed, uint[] watch, Action<Store>? prepare, string more = "") { using (var s = new Store(Data, "ru")) prepare?.Invoke(s); _args = $"--speed {speed.ToString(System.Globalization.CultureInfo.InvariantCulture)} --only {string.Join(',', watch.Append(4u))} --mute --trace {Quiet.Args}{more}"; Launch(); }
     /// <summary>New data in another language, as a new person would have.</summary>
-    public AppDriver(string language, Action<Store>? prepare = null, uint watch = 4) { using (var s = new Store(Data, language)) prepare?.Invoke(s); _args = $"--speed 60 --only {watch} --mute --port 47821"; Launch(); }
+    public AppDriver(string language, Action<Store>? prepare = null, uint watch = 4) { using (var s = new Store(Data, language)) prepare?.Invoke(s); _args = $"--speed 60 --only {watch} --mute {Quiet.Args}"; Launch(); }
 
-    public void Launch() { var i = new ProcessStartInfo(Exe, $"--data \"{Data}\"") { UseShellExecute = false }; i.Environment["DOTNET_ROOT"] = Path.Combine(Root, ".tools", "dotnet"); i.Environment["FOCUS_ROCKET_TEST"] = _args; Process.Start(i)!.Dispose(); }
+    static string? _last;
+    public void Launch() { _last = Data; var i = new ProcessStartInfo(Exe, $"--data \"{Data}\"") { UseShellExecute = false }; i.Environment["DOTNET_ROOT"] = Path.Combine(Root, ".tools", "dotnet"); i.Environment["FOCUS_ROCKET_TEST"] = _args; Process.Start(i)!.Dispose(); }
 
     /// <summary>The program processes that belong to this data folder: the program itself has windows, the watchdog does not.</summary>
     public static List<Process> Running() => [.. Process.GetProcessesByName("FocusRocket").Where(p => { try { return p.MainModule?.FileName == Exe; } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { return false; } })];
@@ -47,8 +50,7 @@ sealed class AppDriver : IDisposable
     /// <summary>What was on the screen when a check failed: programs and places, no titles.</summary>
     static string Now()
     {
-        string? log = Directory.GetDirectories(Path.GetTempPath(), "focus-rocket-screen-*").Select(d => Path.Combine(d, "trace.log")).Where(File.Exists).MaxBy(File.GetLastWriteTime);
-        if (log is not null) using (var s = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) File.WriteAllText(Path.Combine(Shots, "trace.txt"), s.ReadToEnd());
+        if (_last is not null && Path.Combine(_last, "trace.log") is var log && File.Exists(log)) using (var s = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) File.WriteAllText(Path.Combine(Shots, Quiet.Aside ? $"trace-{Quiet.Part}.txt" : "trace.txt"), s.ReadToEnd());
         string? S(string id) { try { return Find(ById(id))?.Current.Name; } catch (ElementNotAvailableException) { return null; } }
         return $"time {S("Time")}, note «{S("Note")}», check «{S("CheckChrome")}»\n" + string.Join("\n", new WindowWatcher().Scan(0).Take(8).Select(w => $"{(w.Noticeable ? "seen  " : "hidden")} {w.App.Exe} {w.Process} {w.Bounds.Left},{w.Bounds.Top} {w.Bounds.Width}x{w.Bounds.Height}{(w.Active ? " active" : "")}{(w.Topmost ? " topmost" : "")}{(w.Owned ? " owned" : "")}"));
     }
@@ -66,7 +68,7 @@ sealed class AppDriver : IDisposable
 
     /// <summary>Everything that can be pressed now.</summary>
     public static List<AutomationElement> Pressable(params string[] skip) => [.. FindAll(new OrCondition(new PropertyCondition(AutomationElement.IsInvokePatternAvailableProperty, true), new PropertyCondition(AutomationElement.IsSelectionItemPatternAvailableProperty, true))).Where(e => e.Current.IsEnabled && !skip.Contains(e.Current.Name))];
-    public static void Press(AutomationElement e) { if ((bool)e.GetCurrentPropertyValue(AutomationElement.IsInvokePatternAvailableProperty)) ((InvokePattern)e.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); else ((SelectionItemPattern)e.GetCurrentPattern(SelectionItemPattern.Pattern)).Select(); }
+    public static void Press(AutomationElement e) { bool can = (bool)e.GetCurrentPropertyValue(AutomationElement.IsInvokePatternAvailableProperty); if (Quiet.Do(e, can ? "press" : "choose")) return; if (can) ((InvokePattern)e.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); else ((SelectionItemPattern)e.GetCurrentPattern(SelectionItemPattern.Pattern)).Select(); }
 
     static bool CanPress(AutomationElement e) => (bool)e.GetCurrentPropertyValue(AutomationElement.IsInvokePatternAvailableProperty) || (bool)e.GetCurrentPropertyValue(AutomationElement.IsSelectionItemPatternAvailableProperty);
 
@@ -78,8 +80,8 @@ sealed class AppDriver : IDisposable
     }
 
     /// <summary>Without taking the keyboard.</summary>
-    public void SetValue(string name, string text) => ((ValuePattern)Wait(() => Find(new OrCondition(ById(name), ByName(name))), name).GetCurrentPattern(ValuePattern.Pattern)).SetValue(text);
-    public void Type(string name, string text) { var e = Wait(() => Find(new OrCondition(ById(name), ByName(name))), name); e.SetFocus(); Thread.Sleep(80); ((ValuePattern)e.GetCurrentPattern(ValuePattern.Pattern)).SetValue(text); }
+    public void SetValue(string name, string text) { var e = Wait(() => Find(new OrCondition(ById(name), ByName(name))), name); if (!Quiet.Do(e, "value " + text)) ((ValuePattern)e.GetCurrentPattern(ValuePattern.Pattern)).SetValue(text); }
+    public void Type(string name, string text) { var e = Wait(() => Find(new OrCondition(ById(name), ByName(name))), name); if (!Quiet.Do(e, "focus")) e.SetFocus(); Thread.Sleep(80); if (!Quiet.Do(e, "value " + text)) ((ValuePattern)e.GetCurrentPattern(ValuePattern.Pattern)).SetValue(text); }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint message, IntPtr w, IntPtr l);
     /// <summary>What Windows sends when the hotkey is pressed. The keyboard itself is left to the person.</summary>

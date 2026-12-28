@@ -13,7 +13,7 @@ public class ScreenRandomTests
     static readonly string[] Skip = ["Minimize", "Maximize", "Restore", "Close", "System", "Свернуть", "Развернуть", "Закрыть", "Выбрать файл программы…", "Choose an app file…"];
 
     // Half of the presses go along the way of a flight, otherwise it would rarely begin
-    static readonly string[] Way = ["Start", "Fly", "PauseButton", "StopButton", "BackButton", "WarningPause"], WayByName = ["Полёт", "Flight", "Ещё полёт", "Fly again", "Сорвать полёт", "Abort the flight", "Лететь дальше", "Fly on"];
+    static readonly string[] Way = ["Start", "Fly", "PauseButton", "StopButton", "BackButton", "WarningPause", "TurnButton"], WayByName = ["Полёт", "Flight", "Ещё полёт", "Fly again", "Сорвать полёт", "Abort the flight", "Лететь дальше", "Fly on"];
 
     /// <summary>Three series every time; more of them when the laptop is free: FOCUS_ROCKET_SEEDS=4,5,6.</summary>
     public static TheoryData<int> Seeds { get { var d = new TheoryData<int>(); foreach (var x in (Environment.GetEnvironmentVariable("FOCUS_ROCKET_SEEDS") ?? "1,2,3").Split(',')) d.Add(int.Parse(x)); return d; } }
@@ -24,7 +24,7 @@ public class ScreenRandomTests
         Native.SetThreadDpiAwarenessContext(-4); var random = new Random(seed); var log = new List<string>(); var screens = Native.Monitors();
         using var a = new AppDriver(400, s => { s.AddRule(1, new(Core.RuleKind.Site, "wikipedia.org", "wikipedia.org")); s.AddRule(1, new(Core.RuleKind.App, "winword.exe", "Word")); s.AddSubject("Физика", "comet"); s.SetSetting("mode", seed % 2 == 0 ? "plain" : "pomodoro"); }, (uint)Environment.ProcessId);
         a.Text("WayTitle", 20); using var w = new ForbiddenWindow(); var t = Stopwatch.StartNew(); double pressed = 0; int presses = 0, flights = 0; bool flying = false;
-        while (t.Elapsed.TotalSeconds < 28)
+        while (t.Elapsed.TotalSeconds < 28 || flights < 2 && t.Elapsed.TotalSeconds < 70) // on a busy laptop there are fewer presses, and two flights take longer
         {
             IntPtr main = AppDriver.Handle("Focus Rocket"); bool now = AppDriver.Handle("Focus Rocket: полёт") != 0 || AppDriver.Handle("Focus Rocket: flight") != 0; if (now && !flying) flights++; flying = now;
             try

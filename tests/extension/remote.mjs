@@ -1,8 +1,8 @@
 // Lets the C# screen tests drive a real Chrome with our extension: one JSON command per line in, one answer per line out.
-// Pages for the tests are served as http://<any name>.localhost:47890/<any path>, so every name is a separate site.
-import http from 'node:http'; import readline from 'node:readline'; import { Chrome, sleep } from './chrome.mjs';
+// Pages for the tests are served as http://<any name>.localhost:<port>/<any path>, so every name is a separate site.
+import http from 'node:http'; import readline from 'node:readline'; import { Chrome, WEB, sleep } from './chrome.mjs';
 const say = o => process.stdout.write(JSON.stringify(o) + '\n');
-http.createServer((q, s) => { const t = (q.headers.host || '').split('.')[0] + decodeURIComponent(q.url); s.setHeader('content-type', 'text/html; charset=utf-8'); s.end(`<title>${t}</title><h1>${t}</h1><input type=file id=f>`); }).listen(47890, '127.0.0.1');
+http.createServer((q, s) => { const t = (q.headers.host || '').split('.')[0] + decodeURIComponent(q.url); s.setHeader('content-type', 'text/html; charset=utf-8'); s.end(`<title>${t}</title><h1>${t}</h1><input type=file id=f>`); }).listen(WEB, '127.0.0.1');
 const c = new Chrome(['--window-position=1500,200', '--window-size=1100,800', '--autoplay-policy=no-user-gesture-required']); const pages = new Map(); let ext = null;
 say({ ok: c.p.pid });
 const quit = async () => { await c.close(); process.exit(0); }; setTimeout(quit, 170000).unref(); c.gone.then(() => process.exit(0));

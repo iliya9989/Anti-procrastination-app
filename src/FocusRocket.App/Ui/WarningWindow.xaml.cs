@@ -58,10 +58,7 @@ public partial class WarningWindow : Window
 
     void Place()
     {
-        if (_handle == 0 || _monitor == 0) return;
-        var work = Native.WorkArea(_monitor);
-        double k = Native.ScaleOf(_monitor);
-        Native.SetWindowPos(_handle, -1, work.Left + (work.Width - (int)(ActualWidth * k)) / 2, work.Top + (int)(40 * k), 0, 0, 0x1 | 0x10);
+        if (_handle != 0 && _monitor != 0) Native.PutAtTop(_handle, _monitor, ActualWidth);
     }
 
     public void Refresh()
@@ -69,7 +66,7 @@ public partial class WarningWindow : Window
         if (_c.Flight is not { } f) return;
         int left = Math.Max(0, (int)Math.Ceiling(f.Data.CountdownLeft.TotalSeconds - 1e-6));
         Count.Text = left.ToString();
-        Text.Text = Loc.T(f.Data.Trial ? "warning.orTrial" : "warning.orBreak", Loc.N(f.Violators.Count > 1 ? "warning.closeMany" : "warning.closeOne", left));
+        Text.Text = f.AwaitsPerson ? Loc.T("warning.awaits") : Loc.T(f.Data.Trial ? "warning.orTrial" : "warning.orBreak", Loc.N(f.Violators.Count > 1 ? "warning.closeMany" : "warning.closeOne", left));
         Hint.Text = _c.Stuck ? Loc.T("warning.stuck") : HotkeyWorks ? Loc.T("warning.keys") : "";
         Hint.Visibility = Hint.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
