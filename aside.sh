@@ -33,7 +33,7 @@ screen=("$T~ScreenRulesTests.Check_" "$T~ScreenFlightTests&$T!~ScreenFlightTests
 case "$1" in
   --) shift; part 20 -- "$*"; exit ;;
   quick) parts=("${quick[@]}") ;;
-  "") parts=("${quick[@]}" "${screen[@]}" "node tests/extension/run.mjs" "$T~InstallerTests") ;; # the installer is checked as setup.sh has built it
+  "") parts=("${quick[@]}" "${screen[@]}" "node tests/extension/run.mjs" "$T~.InstallerTests.A" "$T~.InstallerTests&$T!~.InstallerTests.A") ;; # the installer is checked as setup.sh has built it
   *) parts=("$@"); all=19 ;; # their logs do not overwrite the logs of the whole run
 esac
 first=$((all + 1))

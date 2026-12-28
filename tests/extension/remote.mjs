@@ -7,7 +7,7 @@ const c = new Chrome(['--window-position=1500,200', '--window-size=1100,800', '-
 say({ ok: c.p.pid });
 const quit = async () => { await c.close(); process.exit(0); }; setTimeout(quit, 170000).unref(); c.gone.then(() => process.exit(0));
 const run = {
-  extension: async () => { ext = (await c.extension()).id; return ext; },
+  extension: async () => { ext = (await c.extension(process.env.FOCUS_ROCKET_EXTENSION || undefined)).id; return ext; },
   uninstall: async () => { await c.call('Extensions.uninstall', { id: ext }); },
   open: async m => { const t = await c.open(m.url); pages.set(t, await c.attach(t)); return t; },
   incognito: async m => { const { browserContextId } = await c.call('Target.createBrowserContext'); const t = await c.open(m.url, { browserContextId, newWindow: true }); pages.set(t, await c.attach(t)); return t; },

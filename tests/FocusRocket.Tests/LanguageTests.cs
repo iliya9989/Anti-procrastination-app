@@ -53,6 +53,12 @@ public partial class LanguageTests : IDisposable
         Assert.Equal(Language.Codes, Language.All.Select(l => l.Code).Order()); Assert.Equal(Language.All.Select(l => l.Name).Order(StringComparer.InvariantCulture), Language.All.Select(l => l.Name));
     }
 
+    /// <summary>A Windows in a language nobody has translated yet gets English.</summary>
+    [Theory] [InlineData("de-DE", "en")] [InlineData("sk-SK", "en")] [InlineData("zh-CN", "en")] [InlineData("cs-CZ", "cs")] [InlineData("ru-KZ", "ru")] [InlineData("en-AU", "en")] public void Without_an_installer_the_language_of_Windows_counts(string windows, string code)
+    {
+        var was = System.Globalization.CultureInfo.CurrentUICulture; try { System.Globalization.CultureInfo.CurrentUICulture = new(windows); Assert.Equal(code, Loc.ForNewPerson(AppContext.BaseDirectory)); } finally { System.Globalization.CultureInfo.CurrentUICulture = was; }
+    }
+
     /// <summary>The first start speaks the language the installer was used in; without its file, or with a spoiled one, that of Windows.</summary>
     [Fact] public void A_new_person_meets_the_language_of_the_installer()
     {

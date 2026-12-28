@@ -72,7 +72,7 @@ public class JudgeTests
 
 public class LinkTests
 {
-    static async Task<(ChromeLink link, BlockingCollection<Action> queue)> Start() { var q = new BlockingCollection<Action>(); var l = new ChromeLink(q.Add) { FirstPort = 47831 }; Assert.True(l.Start()); await Task.Yield(); return (l, q); }
+    static async Task<(ChromeLink link, BlockingCollection<Action> queue)> Start() { var q = new BlockingCollection<Action>(); var l = new ChromeLink(q.Add) { FirstPort = Quiet.Spare(0) }; Assert.True(l.Start()); await Task.Yield(); return (l, q); }
     static async Task<ClientWebSocket> Connect(ChromeLink l, string origin) { var c = new ClientWebSocket(); c.Options.SetRequestHeader("Origin", origin); await c.ConnectAsync(new Uri($"ws://127.0.0.1:{l.Port}/chrome"), new CancellationTokenSource(3000).Token); return c; }
     static void Next(BlockingCollection<Action> q, int n = 1) { for (int i = 0; i < n; i++) { Assert.True(q.TryTake(out var a, 3000), "nothing came"); a!(); } }
     static Task Say(ClientWebSocket c, string json) => c.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, default);

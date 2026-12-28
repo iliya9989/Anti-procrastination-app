@@ -13,7 +13,7 @@ sealed class AppDriver : IDisposable
     public static readonly string Root = FindRoot();
     static string FindRoot() { var d = new DirectoryInfo(AppContext.BaseDirectory); while (!File.Exists(Path.Combine(d!.FullName, "FocusRocket.sln"))) d = d.Parent; return d.FullName; }
     /// <summary>Another build can be tried through FOCUS_ROCKET_EXE.</summary>
-    static string Exe => Environment.GetEnvironmentVariable("FOCUS_ROCKET_EXE") ?? Path.Combine(Root, "src", "FocusRocket.App", "bin", "Debug", "net10.0-windows", "FocusRocket.exe");
+    internal static string Exe => Environment.GetEnvironmentVariable("FOCUS_ROCKET_EXE") ?? Path.Combine(Root, "src", "FocusRocket.App", "bin", "Debug", "net10.0-windows", "FocusRocket.exe");
 
     public string Data { get; } = Path.Combine(Path.GetTempPath(), "focus-rocket-screen-" + Guid.NewGuid().ToString("N"));
     AppDriver(string data, string args) { Data = data; _args = args; Launch(); }
@@ -63,6 +63,8 @@ sealed class AppDriver : IDisposable
     public bool Has(string id) => Find(ById(id)) is not null;
     /// <summary>Where it is on the screen, in pixels.</summary>
     public static System.Windows.Rect PlaceOf(string name) => Wait(() => Find(ByName(name)), name).Current.BoundingRectangle;
+    /// <summary>The middle of a thing with this name or id, in pixels: there the real mouse presses it.</summary>
+    public static (int X, int Y) MiddleOf(string nameOrId) { var r = Wait(() => FindAll(new OrCondition(ById(nameOrId), ByName(nameOrId))).FirstOrDefault(e => e.Current.BoundingRectangle is { IsEmpty: false, Width: > 2 }), nameOrId).Current.BoundingRectangle; return ((int)(r.X + r.Width / 2), (int)(r.Y + r.Height / 2)); }
     /// <summary>What is written there at this moment, or null.</summary>
     public string? Now(string id) { try { return Find(ById(id))?.Current.Name.Replace('\u00A0', ' '); } catch (ElementNotAvailableException) { return null; } }
     /// <summary>Everything a person can read in the windows of the program.</summary>
@@ -112,6 +114,11 @@ sealed class AppDriver : IDisposable
         var ids = Running().Select(p => (uint)p.Id).ToHashSet();
         Native.EnumWindows((h, _) => { Native.GetWindowThreadProcessId(h, out uint pid); if (ids.Contains(pid) && Native.ClassName(h).StartsWith(".NET-BroadcastEventWindow")) PostMessageW(h, 0x7E, 32, 0); return true; }, 0);
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref Point p);
+    /// <summary>The inside of a window without its frame and title, in pixels of the screen.</summary>
+    public static RECT Client(IntPtr h) { GetClientRect(h, out var r); var p = new Point(); ClientToScreen(h, ref p); return new(p.X, p.Y, p.X + r.Width, p.Y + r.Height); }
 
     public static IntPtr Handle(string title) => Windows().FirstOrDefault(w => w.Current.Name == title) is { } e ? e.Current.NativeWindowHandle : 0;
 

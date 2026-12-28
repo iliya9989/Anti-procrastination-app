@@ -95,8 +95,12 @@ static class Keys
     public static void Press(params ushort[] keys) { foreach (var k in keys[..^1]) { Down(k); Thread.Sleep(15); } Tap(keys[^1]); foreach (var k in keys[..^1].Reverse()) { Thread.Sleep(15); Up(k); } }
     public static void Type(string text) { foreach (char c in text) { Send(0, false, c); Send(0, true, c); Thread.Sleep(8); } }
 
-    static void Mouse(uint flags) => SendInput(1, [new Input { Type = 0, Mouse = new MOUSE { Flags = flags } }], 40);
+    static void Mouse(uint flags, int data = 0, int x = 0, int y = 0) => SendInput(1, [new Input { Type = 0, Mouse = new MOUSE { X = x, Y = y, Data = (uint)data, Flags = flags } }], 40);
     public static void Click(int x, int y) { SetCursorPos(x, y); Thread.Sleep(60); Mouse(2); Thread.Sleep(40); Mouse(4); }
+    public static void DoubleClick(int x, int y) { SetCursorPos(x, y); Thread.Sleep(60); for (int i = 0; i < 2; i++) { Mouse(2); Thread.Sleep(20); Mouse(4); Thread.Sleep(60); } }
+    /// <summary>Comes from aside, so the thing under the cursor feels it.</summary>
+    public static void Hover(int x, int y) { for (int i = 6; i >= 0; i--) { SetCursorPos(x + i * 3, y + i * 2); Mouse(1, 0, 0, 0); Thread.Sleep(20); } }
+    public static void Wheel(int x, int y, int notches) { SetCursorPos(x, y); Thread.Sleep(60); for (int i = 0; i < Math.Abs(notches); i++) { Mouse(0x800, Math.Sign(notches) * 120); Thread.Sleep(40); } }
     public static void Drag(int x, int y, int toX, int toY) { SetCursorPos(x, y); Thread.Sleep(60); Mouse(2); for (int i = 1; i <= 12; i++) { Thread.Sleep(15); SetCursorPos(x + (toX - x) * i / 12, y + (toY - y) * i / 12); Mouse(1); } Thread.Sleep(60); Mouse(4); }
     public static (int X, int Y) Cursor { get { GetCursorPos(out var p); return (p.X, p.Y); } set => SetCursorPos(value.X, value.Y); }
 

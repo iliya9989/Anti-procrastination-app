@@ -86,14 +86,14 @@ public class TimeTests
 
     [Fact] public async Task Silence_of_the_extension_is_noticed_after_ten_seconds()
     {
-        var now = TimeSpan.FromHours(5); var q = new BlockingCollection<Action>(); using var l = new ChromeLink(q.Add) { FirstPort = 47841, Clock = () => now }; Assert.True(l.Start()); using var c = await Connect(l); Next(q);
+        var now = TimeSpan.FromHours(5); var q = new BlockingCollection<Action>(); using var l = new ChromeLink(q.Add) { FirstPort = Quiet.Spare(1), Clock = () => now }; Assert.True(l.Start()); using var c = await Connect(l); Next(q);
         Assert.True(l.Connected); now += TimeSpan.FromSeconds(9); Assert.True(l.Connected); now += TimeSpan.FromSeconds(2); Assert.False(l.Connected);
         await c.SendAsync("""{"type":"ping"}"""u8.ToArray(), WebSocketMessageType.Text, true, default); Next(q); Assert.True(l.Connected);
     }
 
     [Fact] public async Task A_message_that_makes_no_sense_does_no_harm()
     {
-        var q = new BlockingCollection<Action>(); using var l = new ChromeLink(q.Add) { FirstPort = 47851 }; Assert.True(l.Start()); l.Watch(true); using var c = await Connect(l); Next(q);
+        var q = new BlockingCollection<Action>(); using var l = new ChromeLink(q.Add) { FirstPort = Quiet.Spare(2) }; Assert.True(l.Start()); l.Watch(true); using var c = await Connect(l); Next(q);
         foreach (var text in new[] { """{"type":"windows"}""", """{"type":"windows","windows":5}""", """{"type":"channel","done":"yes"}""", "[]", "7", """{"type":"windows","windows":[{"id":1,"url":"https://wikipedia.org","title":"W"}]}""" })
         { await c.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, default); Next(q); }
         Assert.Single(l.Screen().Windows);
@@ -101,14 +101,14 @@ public class TimeTests
 
     [Fact] public async Task The_next_port_is_taken_when_the_first_is_busy()
     {
-        var busy = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 47861); busy.Start(); var q = new BlockingCollection<Action>();
-        using (var l = new ChromeLink(q.Add) { FirstPort = 47861 }) { Assert.True(l.Start()); Assert.Equal(47862, l.Port); using var c = await Connect(l); Next(q); Assert.True(l.Connected); } busy.Stop();
+        int port = Quiet.Spare(3); var busy = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port); busy.Start(); var q = new BlockingCollection<Action>();
+        using (var l = new ChromeLink(q.Add) { FirstPort = port }) { Assert.True(l.Start()); Assert.Equal(port + 1, l.Port); using var c = await Connect(l); Next(q); Assert.True(l.Connected); } busy.Stop();
     }
 
     [Fact] public void All_three_ports_busy_is_not_a_failure()
     {
-        var busy = Enumerable.Range(47871, 3).Select(p => new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, p)).ToList(); busy.ForEach(b => b.Start());
-        using (var l = new ChromeLink(a => a()) { FirstPort = 47871 }) { Assert.False(l.Start()); Assert.False(l.Connected); l.Watch(true); Assert.False(l.Screen().Connected); } busy.ForEach(b => b.Stop());
+        var busy = Enumerable.Range(Quiet.Spare(4), 3).Select(p => new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, p)).ToList(); busy.ForEach(b => b.Start());
+        using (var l = new ChromeLink(a => a()) { FirstPort = Quiet.Spare(4) }) { Assert.False(l.Start()); Assert.False(l.Connected); l.Watch(true); Assert.False(l.Screen().Connected); } busy.ForEach(b => b.Stop());
     }
 }
 
@@ -143,7 +143,7 @@ public class SleepTests
         {
             try
             {
-                const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic; using var c = new App.Controller(new(dir, false, 0, 1, new HashSet<uint> { 4 }, true, false, 47886, true), System.Windows.Threading.Dispatcher.CurrentDispatcher); var power = (PowerWatch)typeof(App.Controller).GetField("_power", hidden)!.GetValue(c)!;
+                const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic; using var c = new App.Controller(new(dir, false, 0, 1, new HashSet<uint> { 4 }, true, false, Quiet.Spare(5), true), System.Windows.Threading.Dispatcher.CurrentDispatcher); var power = (PowerWatch)typeof(App.Controller).GetField("_power", hidden)!.GetValue(c)!;
                 Assert.Equal(0u, Asked()); typeof(App.Controller).GetMethod("Attach", hidden)!.Invoke(c, [Flight.Start(1, "Algebra", 50, false, DateTimeOffset.Now)]); typeof(App.Controller).GetMethod("KeepAwake", hidden)!.Invoke(c, []); Assert.Equal(3u, Asked()); // the same as at the start of a flight, only without the watchdog
                 Assert.True(c.Pause()); Assert.Equal(0u, Asked()); c.Next(); Assert.Equal(3u, Asked()); Say(power, 4); Assert.True(c.Flight!.Asleep); Assert.Equal(0u, Asked()); Say(power, 0x12); Assert.True(c.Flight!.Waking > TimeSpan.Zero); Assert.Equal(3u, Asked());
                 void Pass(double seconds) { for (double s = 0; s < seconds; s += .25) c.Flight!.Tick(TimeSpan.FromSeconds(.25), new DateOnly(2026, 12, 27)); } Pass(5); c.Flight!.SetViolators([new("app:chat.exe", "Chat", "", null)]); Pass(3); Assert.True(c.Flight!.AwaitsPerson); Say(power, 4); Say(power, 0x12); Assert.Equal(3u, Asked()); Pass(5); Assert.True(c.Flight!.AwaitsPerson); Assert.Equal(0u, Asked()); c.Flight!.Touched(); Assert.Equal(3u, Asked()); // it has woken up by itself: it may sleep again until somebody comes

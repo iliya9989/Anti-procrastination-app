@@ -13,10 +13,11 @@ sealed class ChromeDriver : IDisposable
     readonly Process _node;
     public uint Id { get; }
     /// <param name="sound">Chrome of the tests is silent, and a silent tab does not count as sounding. With the sound on, a page may only play what nobody can hear.</param>
-    public ChromeDriver(bool sound = false)
+    /// <param name="extension">The folder of the extension, when it is not the usual copy for the tests.</param>
+    public ChromeDriver(bool sound = false, string? extension = null)
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory); while (!File.Exists(Path.Combine(root!.FullName, "FocusRocket.sln"))) root = root.Parent;
-        var start = new ProcessStartInfo("node", $"\"{Path.Combine(root.FullName, "tests", "extension", "remote.mjs")}\"") { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, CreateNoWindow = true, StandardOutputEncoding = System.Text.Encoding.UTF8, StandardInputEncoding = new System.Text.UTF8Encoding(false) }; if (sound) start.Environment["FOCUS_ROCKET_SOUND"] = "1"; _node = Process.Start(start)!;
+        var start = new ProcessStartInfo("node", $"\"{Path.Combine(root.FullName, "tests", "extension", "remote.mjs")}\"") { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, CreateNoWindow = true, StandardOutputEncoding = System.Text.Encoding.UTF8, StandardInputEncoding = new System.Text.UTF8Encoding(false) }; if (sound) start.Environment["FOCUS_ROCKET_SOUND"] = "1"; if (extension is not null) start.Environment["FOCUS_ROCKET_EXTENSION"] = extension; _node = Process.Start(start)!;
         Id = uint.Parse(Answer()); Do("extension");
         AppDriver.Until(() => Window != 0, "the window of Chrome"); Native.SetWindowPos(Window, -1, 0, 0, 0, 0, 0x13); // over the other windows: the person may be working at this moment
     }

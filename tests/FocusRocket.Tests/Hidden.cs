@@ -40,7 +40,7 @@ sealed class Hidden : IDisposable
     public FrameworkElement Root => (FrameworkElement)Window.Content;
     public double Width { get; set; } = 1200; public double Height { get; set; } = 761;
 
-    Hidden(Action<Store>? prepare) { using (var s = new Store(_dir, "ru")) { s.SetSetting("tour", "done"); prepare?.Invoke(s); } Controller = new(new Options(_dir, false, 0, 1, new HashSet<uint> { 4 }, true, false, 47881, true), Dispatcher.CurrentDispatcher); Window = Fresh(); Layout(); NothingIsShown(); }
+    Hidden(Action<Store>? prepare) { using (var s = new Store(_dir, "ru")) { s.SetSetting("tour", "done"); prepare?.Invoke(s); } Controller = new(new Options(_dir, false, 0, 1, new HashSet<uint> { 4 }, true, false, Quiet.Spare(6), true), Dispatcher.CurrentDispatcher); Window = Fresh(); Layout(); NothingIsShown(); }
     // A window that is never shown does not know its scale, and without it WPF cannot measure text
     MainWindow Fresh() { var w = new MainWindow(Controller); VisualTreeHelper.SetRootDpi(w, new DpiScale(1, 1)); return w; }
     public void Again() { Window.Close(); Window = Fresh(); }

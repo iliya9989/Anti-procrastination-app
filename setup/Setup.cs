@@ -47,6 +47,8 @@ sealed class Options
     public int Parent;
     /// <summary>For the checks: the folder the person «chooses», without the window of Windows.</summary>
     public string Picked;
+    /// <summary>For the checks: how high the screen is without the taskbar.</summary>
+    public double? Screen;
     public string[] Args;
 
     public static Options Read(string[] a)
@@ -71,6 +73,8 @@ sealed class Options
                 case "--temp": o.Temp = Path.GetFullPath(Next()); break;
                 case "--parent": int.TryParse(Next(), out o.Parent); break;
                 case "--pick": o.Picked = Next(); break;
+                case "--screen": o.Screen = double.Parse(Next()); break;
+                case "--windows": CultureInfo.CurrentUICulture = new CultureInfo(Next()); Language.Now = Language.OfWindows; break; // a check of another Windows
                 case "--language": Language.Now = Language.Find(Next()) ?? Language.Now; break;
             }
         }
@@ -78,10 +82,10 @@ sealed class Options
         return o;
     }
 
-    /// <summary>Where the program lies already, or null. An update has to go there, and not to the usual place.</summary>
+    /// <summary>Where the program lies already, or null. An update has to go there, and not to the usual place. After an update that was cut off it may stand aside for the moment.</summary>
     public static string Installed(Options o)
     {
-        using (var k = Registry.CurrentUser.OpenSubKey(o.RegistryPath)) return k?.GetValue("InstallLocation") is string folder && Place.IsOurs(folder) ? folder : null;
+        using (var k = Registry.CurrentUser.OpenSubKey(o.RegistryPath)) return k?.GetValue("InstallLocation") is string folder && (Place.HasProgram(folder) || Place.HasProgram(folder + Work.Old)) ? folder : null;
     }
 
     public string Exe => Path.Combine(Folder, "FocusRocket.exe");
@@ -95,14 +99,18 @@ static class Place
 {
     const long Needed = 350L << 20; // the old version and the new one lie side by side for a moment
 
-    public static bool IsOurs(string folder) => File.Exists(Path.Combine(folder, "FocusRocket.exe")) && File.Exists(Path.Combine(folder, Work.Remover));
+    /// <summary>The program, or what is left of it: an antivirus or a person may have taken some of its files.</summary>
+    public static bool HasProgram(string folder) => new[] { "FocusRocket.exe", "FocusRocket.dll", "FocusRocket.Core.dll" }.Any(f => File.Exists(Path.Combine(folder, f)));
+    /// <summary>It was put there by an installer, so all of the folder belongs to it. One file with a familiar name proves nothing.</summary>
+    public static bool IsOurs(string folder) => HasProgram(folder) && File.Exists(Path.Combine(folder, Work.Remover));
+    static bool IsOurs(Options o, string folder) => IsOurs(folder) || folder.Equals(Options.Installed(o), StringComparison.OrdinalIgnoreCase);
     static bool IsEmpty(string folder) => !Directory.Exists(folder) || !Directory.EnumerateFileSystemEntries(folder).Any();
 
     /// <summary>The program gets a folder of its own inside the chosen one.</summary>
-    public static string Inside(string chosen)
+    public static string Inside(Options o, string chosen)
     {
         chosen = Path.GetFullPath(chosen);
-        bool own = IsOurs(chosen) || Path.GetFileName(chosen.TrimEnd('\\')).Equals("Focus Rocket", StringComparison.OrdinalIgnoreCase);
+        bool own = IsOurs(o, chosen) || Path.GetFileName(chosen.TrimEnd('\\')).Equals("Focus Rocket", StringComparison.OrdinalIgnoreCase);
         return own ? chosen : Path.Combine(chosen, "Focus Rocket");
     }
 
@@ -117,7 +125,7 @@ static class Place
             foreach (string outer in new[] { Options.Installed(o), o.Data }) if (Within(folder, outer)) return Texts.T("setup.folderTaken", outer);
             string disk = Path.GetPathRoot(folder);
             if (disk.StartsWith(@"\\") || new DriveInfo(disk).DriveType == DriveType.Network) return Texts.T("setup.folderNet", folder);
-            if (!IsOurs(folder) && !IsEmpty(folder)) return Texts.T("setup.folderTaken", folder);
+            if (!IsOurs(o, folder) && !IsEmpty(folder)) return Texts.T("setup.folderTaken", folder);
             // Windows alone knows who may write there, so a small folder is made for a moment beside the place of the program
             string near = Path.GetDirectoryName(folder); while (near != null && !Directory.Exists(near)) near = Path.GetDirectoryName(near);
             string trial = Path.Combine(near ?? disk, "FocusRocket-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(trial); Directory.Delete(trial);
@@ -168,6 +176,8 @@ static class FolderWindow
 static class Work
 {
     public const string Remover = "Uninstall.exe";
+    /// <summary>Folders that stand aside while the work goes on, and then are deleted. Nobody names a folder of their own like this: a copy of the data made by hand may well be called «FocusRocket.old».</summary>
+    public const string New = ".setup-new", Old = ".setup-old";
     static readonly Assembly Me = Assembly.GetExecutingAssembly();
     public static readonly string Version = FileVersionInfo.GetVersionInfo(Me.Location).FileVersion;
     public static bool Installs => Me.GetManifestResourceInfo("payload.zip") != null;
@@ -186,7 +196,7 @@ static class Work
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageNameW(IntPtr process, uint flags, StringBuilder path, ref uint size);
 
     /// <summary>Empty when the process is just ending: .NET itself falls on such ones.</summary>
-    static string FileOf(Process p)
+    public static string FileOf(Process p)
     {
         IntPtr h = OpenProcess(0x1000, false, p.Id);
         if (h == IntPtr.Zero) return "";
@@ -222,21 +232,35 @@ static class Work
     public static string InstalledVersion(Options o) { using (var k = Registry.CurrentUser.OpenSubKey(o.RegistryPath)) return k?.GetValue("DisplayVersion") as string; }
 
     /// <summary>The new files are unpacked beside the old ones and take their place in one move, so a failure in the middle leaves the old program whole.</summary>
-    public static void Install(Options o, bool desktop, Action<double> tell)
+    public static void Install(Options o, bool desktop, Action<double> tell) => Alone(o, () => PutIn(o, desktop, tell));
+    public static void Remove(Options o, bool data, Action<double> tell) => Alone(o, () => TakeOut(o, data, tell));
+
+    /// <summary>A double click too many opens two installers: only one of them works at a time, the other waits.</summary>
+    static void Alone(Options o, Action work)
+    {
+        using (var one = new Mutex(false, @"Local\FocusRocketSetup-" + o.Key))
+        {
+            try { one.WaitOne(TimeSpan.FromMinutes(3)); } catch (AbandonedMutexException) { } // the other one was ended by force
+            try { work(); } finally { try { one.ReleaseMutex(); } catch (ApplicationException) { } }
+        }
+    }
+
+    static void PutIn(Options o, bool desktop, Action<double> tell)
     {
         if (Place.Trouble(o, o.Folder) is string trouble) throw new Stop(trouble); // the window has asked already, but a folder with other files must never be lost
         CloseProgram(o);
-        string before = Options.Installed(o), fresh = o.Folder + ".new", old = o.Folder + ".old";
+        string before = Options.Installed(o), fresh = o.Folder + Work.New, old = o.Folder + Work.Old;
         try
         {
+            if (!Place.HasProgram(o.Folder) && Place.IsOurs(old)) Patiently(() => Carry(old, o.Folder)); // the last update was cut off at its worst moment: the only whole program stands aside
             Clear(fresh); Clear(old);
             Unpack(fresh, tell);
             File.WriteAllText(Path.Combine(fresh, "language.txt"), Language.Now.Code); // the program starts in the language of its installer
-            if (Directory.Exists(o.Folder)) Patiently(() => Directory.Move(o.Folder, old));
-            try { Patiently(() => Directory.Move(fresh, o.Folder)); } catch { if (Directory.Exists(old) && !Directory.Exists(o.Folder)) Patiently(() => Directory.Move(old, o.Folder)); throw; }
+            if (Directory.Exists(o.Folder)) Patiently(() => Carry(o.Folder, old));
+            try { Patiently(() => Carry(fresh, o.Folder)); } catch { if (Directory.Exists(old)) Patiently(() => Carry(old, o.Folder)); throw; }
         }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Forget(fresh); throw new Stop(Texts.T(Full(e) ? "setup.diskFull" : "setup.filesBusy", e.Message)); }
-        Forget(old);
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Forget(fresh); throw new Stop(Full(e) ? Texts.T("setup.diskFull") : Busy(e, o.Folder)); }
+        Forget(old); Forget(fresh);
 
         bool moves = before != null && !before.Equals(o.Folder, StringComparison.OrdinalIgnoreCase);
         Shortcut.Make(o.MenuLink, o.Exe);
@@ -268,17 +292,38 @@ static class Work
             catch (Exception e) when (i < 10 && (e is IOException || e is UnauthorizedAccessException)) { Thread.Sleep(300); }
     }
 
+    /// <summary>
+    /// Moves a folder, all or nothing. When somebody stands in it, a console for example, Windows does not let the folder itself go:
+    /// then its contents are moved one by one, and they come back if one of them is in use.
+    /// </summary>
+    static void Carry(string from, string to)
+    {
+        try { Directory.Move(from, to); return; } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+        var moved = new List<string>();
+        Directory.CreateDirectory(to);
+        try { foreach (string x in Directory.GetFileSystemEntries(from)) { string name = Path.GetFileName(x); Directory.Move(x, Path.Combine(to, name)); moved.Add(name); } }
+        catch { foreach (string name in moved) Patiently(() => Directory.Move(Path.Combine(to, name), Path.Combine(from, name))); throw; }
+    }
+
+    /// <summary>What to tell when something is in use: the name of the program that holds it, if Windows knows it.</summary>
+    static string Busy(Exception e, params string[] folders) => Holders.Of(folders) is string who ? Texts.T("setup.heldBy", who) : Texts.T("setup.filesBusy", e.Message);
+
     static bool Full(Exception e) => (e.HResult & 0xFFFF) == 112 || (e.HResult & 0xFFFF) == 39;
-    static void Clear(string folder) { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
-    /// <summary>What nobody needs any more. If something still holds it, the next installation will clear it.</summary>
-    static void Forget(string folder) { try { Clear(folder); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { } }
-    /// <summary>All or nothing: a folder with a file that is in use cannot even be renamed, so half of it never disappears.</summary>
-    static void TakeAway(string folder)
+    static void Clear(string folder)
     {
         if (!Directory.Exists(folder)) return;
-        string aside = folder + ".old";
-        Patiently(() => { Clear(aside); Directory.Move(folder, aside); });
-        Forget(aside);
+        foreach (var f in new DirectoryInfo(folder).GetFiles("*", SearchOption.AllDirectories)) if (f.IsReadOnly) f.IsReadOnly = false; // Windows does not delete such files
+        Directory.Delete(folder, true);
+    }
+    /// <summary>What nobody needs any more. If something still holds it, the next installation will clear it.</summary>
+    static void Forget(string folder) { try { Clear(folder); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { } }
+    /// <summary>All or nothing: half of a program can neither work nor be removed once more. Everything is put aside first and deleted only when all of it could be moved.</summary>
+    static void TakeAway(params string[] folders)
+    {
+        var aside = new List<string>();
+        try { foreach (string d in folders.Where(Directory.Exists)) { Patiently(() => { Clear(d + Work.Old); Carry(d, d + Work.Old); }); aside.Add(d); } }
+        catch { foreach (string d in aside) Patiently(() => Carry(d + Work.Old, d)); throw; }
+        foreach (string d in aside) { Forget(d + Work.Old); Forget(d); } // if somebody stands in the folder, it stays there empty
     }
 
     static void Unpack(string folder, Action<double> tell)
@@ -313,24 +358,60 @@ static class Work
         string there = Path.Combine(Directory.CreateDirectory(Path.Combine(o.Temp, "FocusRocketUninstall-" + Guid.NewGuid().ToString("N"))).FullName, Remover);
         File.Copy(Me.Location, there);
         var args = o.Args.ToList();
-        if (!o.Own) args.AddRange(new[] { "--folder", Path.GetDirectoryName(Me.Location), "--everyone" });
+        if (!args.Contains("--folder")) args.AddRange(new[] { "--folder", Path.GetDirectoryName(Me.Location) }); // it removes the folder it lies in, and no other
+        if (!o.Own) args.Add("--everyone");
         args.AddRange(new[] { "--parent", Process.GetCurrentProcess().Id.ToString() });
         using (var p = Process.Start(new ProcessStartInfo(there, string.Join(" ", args.Select(a => a.StartsWith("--") ? a : "\"" + a + "\""))) { UseShellExecute = false })) { } // it waits for this process to end
     }
 
     public static void WaitForParent(Options o) { if (o.Parent > 0) try { using (var p = Process.GetProcessById(o.Parent)) p.WaitForExit(10000); } catch (ArgumentException) { } }
 
-    public static void Remove(Options o, bool data, Action<double> tell)
+    static void TakeOut(Options o, bool data, Action<double> tell)
     {
-        if (!File.Exists(o.Exe) && Directory.Exists(o.Folder)) throw new Stop(Texts.T("setup.notHere", o.Folder)); // never deletes a folder that is not ours
+        if (Directory.Exists(o.Folder) && Directory.EnumerateFileSystemEntries(o.Folder).Any() && !Place.HasProgram(o.Folder)) throw new Stop(Texts.T("setup.notHere", o.Folder)); // never deletes a folder that is not ours
         CloseProgram(o);
         // The record in the list of programs goes last: until then a removal that was stopped in the middle can be repeated
-        try { if (data) TakeAway(o.Data); tell(.2); TakeAway(o.Folder); }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw new Stop(Texts.T("setup.filesBusy", e.Message)); }
+        var folders = data ? new[] { o.Folder, o.Data } : new[] { o.Folder };
+        tell(.2);
+        try { TakeAway(folders); }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw new Stop(Busy(e, folders)); }
         tell(.8);
         foreach (string link in new[] { o.MenuLink, o.DesktopLink }) if (File.Exists(link) && Shortcut.Target(link).Equals(o.Exe, StringComparison.OrdinalIgnoreCase)) File.Delete(link);
         Registry.CurrentUser.DeleteSubKey(o.RegistryPath, false);
         tell(1);
+    }
+}
+
+/// <summary>Asks Windows which programs hold the files of some folders.</summary>
+static class Holders
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct Holder
+    {
+        public int Process; public System.Runtime.InteropServices.ComTypes.FILETIME Started;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string Service;
+        public int Kind; public uint Status, Session; public int Restartable;
+    }
+    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmStartSession(out uint session, int flags, StringBuilder key);
+    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmRegisterResources(uint session, uint files, string[] names, uint apps, IntPtr app, uint services, IntPtr service);
+    [DllImport("rstrtmgr.dll")] static extern int RmGetList(uint session, out uint needed, ref uint count, [In, Out] Holder[] list, out uint reasons);
+    [DllImport("rstrtmgr.dll")] static extern int RmEndSession(uint session);
+
+    /// <returns>«Word, Windows Explorer», or null when nobody was found.</returns>
+    public static string Of(params string[] folders)
+    {
+        if (RmStartSession(out uint session, 0, new StringBuilder(64)) != 0) return null;
+        try
+        {
+            var files = folders.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*", SearchOption.AllDirectories)).ToArray();
+            if (RmRegisterResources(session, (uint)files.Length, files, 0, IntPtr.Zero, 0, IntPtr.Zero) != 0) return null;
+            uint count = 32; var list = new Holder[count];
+            if (RmGetList(session, out _, ref count, list, out _) != 0) return null;
+            string all = string.Join(", ", list.Take((int)count).Where(h => h.Process != Process.GetCurrentProcess().Id && !string.IsNullOrWhiteSpace(h.Name)).Select(h => h.Name).Distinct());
+            return all == "" ? null : all;
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return null; }
+        finally { RmEndSession(session); }
     }
 }
 
@@ -460,7 +541,7 @@ sealed class SetupWindow
       <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='CheckBox'><StackPanel Orientation='Horizontal' Background='Transparent'><Border x:Name='Box' Width='26' Height='26' CornerRadius='8' Background='#38203F' BorderBrush='#7D4A66' BorderThickness='2'><Path x:Name='Mark' Visibility='Collapsed' Data='M1,5h2v2h-2z M3,7h2v2h-2z M5,5h2v2h-2z M7,3h2v2h-2z M9,1h2v2h-2z' Fill='#2A1230' Width='14' Height='14' Stretch='Uniform'/></Border><ContentPresenter VerticalAlignment='Center' Margin='10,0,0,0'/></StackPanel>
         <ControlTemplate.Triggers><Trigger Property='IsChecked' Value='True'><Setter TargetName='Mark' Property='Visibility' Value='Visible'/><Setter TargetName='Box' Property='Background' Value='#FFD27A'/><Setter TargetName='Box' Property='BorderBrush' Value='#FFD27A'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Box' Property='BorderBrush' Value='#FFF3DF'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
   </Window.Resources>
-  <StackPanel><Grid><Image x:Name='Banner' Width='620' Height='200' RenderOptions.BitmapScalingMode='NearestNeighbor'/>
+  <StackPanel><Grid x:Name='Top' Height='200' ClipToBounds='True'><Image x:Name='Banner' Width='620' Height='200' VerticalAlignment='Top' RenderOptions.BitmapScalingMode='NearestNeighbor'/>
       <ComboBox x:Name='Languages' Width='200' Height='46' HorizontalAlignment='Right' VerticalAlignment='Top' Margin='0,14,14,0' AutomationProperties.AutomationId='Languages' AutomationProperties.Name='Language'/></Grid>
     <StackPanel Margin='32,20,32,32'>
       <TextBlock x:Name='Head' FontSize='34' TextWrapping='Wrap' AutomationProperties.AutomationId='Head'/>
@@ -480,6 +561,8 @@ sealed class SetupWindow
     readonly bool _install;
     readonly Window _w;
     readonly string _before, _beforeIn;
+    /// <summary>The extension has been in Chrome since an earlier installation: it does not have to be added again.</summary>
+    readonly bool _known;
     string _trouble;
     Action _yes, _no;
 
@@ -487,11 +570,14 @@ sealed class SetupWindow
 
     public SetupWindow(Options o, bool install)
     {
-        _o = o; _install = install; _before = Work.InstalledVersion(o); _beforeIn = Options.Installed(o);
+        _o = o; _install = install; _before = Work.InstalledVersion(o); _beforeIn = Options.Installed(o); _known = Directory.Exists(Path.Combine(o.Data, "extension"));
         _w = (Window)XamlReader.Parse(Look);
         _w.FontFamily = Font("Nunito"); Part<TextBlock>("Head").FontFamily = Font("Pixelify Sans");
         Part<Image>("Banner").Source = BitmapFrame.Create(Assembly.GetExecutingAssembly().GetManifestResourceStream("banner.png"), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
         _w.Icon = BitmapFrame.Create(Assembly.GetExecutingAssembly().GetManifestResourceStream("rocket.ico"), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        // On a low screen the picture gives way, so that the buttons can always be seen
+        double high = Math.Max(80, Math.Min(200, (o.Screen ?? SystemParameters.WorkArea.Height) - 450));
+        Part<Grid>("Top").Height = high; Part<Image>("Banner").Margin = new Thickness(0, (high - 200) * .4, 0, 0); // the rocket stays in the middle
         _w.SourceInitialized += (s, e) => { var h = new WindowInteropHelper(_w).Handle; int on = 1, colour = 0x00190A13; DwmSetWindowAttribute(h, 20, ref on, 4); DwmSetWindowAttribute(h, 35, ref colour, 4); };
         Part<Button>("Yes").Click += (s, e) => _yes(); Part<Button>("No").Click += (s, e) => _no();
         Part<Button>("Pick").Click += (s, e) => Pick();
@@ -542,7 +628,7 @@ sealed class SetupWindow
         if (!_install) { Show(Texts.T("setup.remove"), Texts.T("setup.removeText"), Texts.T("setup.doRemove"), Next, Texts.T("common.cancel"), _w.Close, Texts.T("setup.withData"), Texts.T("setup.keepsData")); return; }
         Part<CheckBox>("Tick").IsChecked = _before == null || File.Exists(_o.DesktopLink);
         ShowFolder();
-        if (_before == null) Show(Texts.T("setup.ready"), Texts.T("setup.readyText", Work.Version), Texts.T("setup.install"), Next, Texts.T("common.cancel"), _w.Close, Texts.T("setup.desktop"));
+        if (_before == null) Show(Texts.T("setup.ready"), Texts.T("setup.readyText", Work.Version) + (File.Exists(Path.Combine(_o.Data, "focus-rocket.db")) ? "\n" + Texts.T("setup.dataFound") : ""), Texts.T("setup.install"), Next, Texts.T("common.cancel"), _w.Close, Texts.T("setup.desktop"));
         else if (_before == Work.Version) Show(Texts.T("setup.same"), Texts.T("setup.sameText", _before), Texts.T("setup.doAgain"), Next, Texts.T("common.cancel"), _w.Close, Texts.T("setup.desktop"));
         else Show(Texts.T("setup.update", Work.Version), Texts.T("setup.updateText", _before), Texts.T("setup.doUpdate"), Next, Texts.T("common.cancel"), _w.Close, Texts.T("setup.desktop"));
     }
@@ -560,7 +646,7 @@ sealed class SetupWindow
     {
         string chosen = _o.Picked ?? FolderWindow.Ask(new WindowInteropHelper(_w).Handle, Texts.T("setup.pickTitle"), Path.GetDirectoryName(_o.Folder));
         if (chosen == null) return;
-        string folder = Place.Inside(chosen);
+        string folder = Place.Inside(_o, chosen);
         _trouble = Place.Trouble(_o, folder);
         if (_trouble == null) _o.Folder = folder; // otherwise the good one stays
         ShowFolder();
@@ -587,7 +673,7 @@ sealed class SetupWindow
         _busy = false;
         if (wrong != null) Show(Texts.T("setup.failed"), wrong, Texts.T("setup.again"), Next, Texts.T("common.close"), _w.Close);
         else if (!_install) Show(Texts.T("setup.removed"), Texts.T("setup.removedText"), Texts.T("common.close"), _w.Close, null, null);
-        else Show(Texts.T("setup.done"), _before == null ? Texts.T("setup.doneText") : Texts.T("setup.doneUpdate", Work.Version), Texts.T("setup.launch"), () => { Process.Start(new ProcessStartInfo(_o.Exe, _o.Own ? "--data \"" + _o.Data + "\"" : "") { WorkingDirectory = _o.Folder, UseShellExecute = false })?.Dispose(); _w.Close(); }, Texts.T("common.close"), _w.Close);
+        else Show(Texts.T("setup.done"), _before == null && !_known ? Texts.T("setup.doneText") : Texts.T("setup.doneUpdate", Work.Version), Texts.T("setup.launch"), () => { Process.Start(new ProcessStartInfo(_o.Exe, _o.Own ? "--data \"" + _o.Data + "\"" : "") { WorkingDirectory = _o.Folder, UseShellExecute = false })?.Dispose(); _w.Close(); }, Texts.T("common.close"), _w.Close);
     }
 }
 
@@ -628,13 +714,38 @@ static class Outside
 
 static class Program
 {
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
+
+    /// <summary>The same file was opened twice, by an impatient double click for example: the first window comes to the front, and there is no second one.</summary>
+    static bool ShowFirst()
+    {
+        var me = Process.GetCurrentProcess(); string file = Assembly.GetExecutingAssembly().Location;
+        foreach (var p in Process.GetProcessesByName(me.ProcessName))
+        {
+            try
+            {
+                if (p.Id == me.Id || p.SessionId != me.SessionId || !Work.FileOf(p).Equals(file, StringComparison.OrdinalIgnoreCase) || p.StartTime > me.StartTime || p.StartTime == me.StartTime && p.Id > me.Id) continue;
+                for (int i = 0; i < 30 && !p.HasExited && p.MainWindowHandle == IntPtr.Zero; i++) { Thread.Sleep(200); p.Refresh(); } // it may be only just opening
+                if (p.HasExited || p.MainWindowHandle == IntPtr.Zero) continue;
+                ShowWindow(p.MainWindowHandle, 9); SetForegroundWindow(p.MainWindowHandle);
+                return true;
+            }
+            catch (Exception e) when (e is InvalidOperationException || e is System.ComponentModel.Win32Exception) { } // it has just ended
+        }
+        return false;
+    }
+
     /// <returns>0 when it is done, 1 when it is not.</returns>
     [STAThread] static int Main(string[] args)
     {
         var o = Options.Read(args);
+        // Started by a double click in the folder of the program, this one stands in that folder, and nobody can remove a folder somebody stands in
+        Directory.SetCurrentDirectory(Path.GetTempPath());
         if (args.Contains("--where")) return Outside.Needed() ? 3 : 0; // for a check
         if (!o.Quiet && !o.Own && Outside.Go()) return 0;
         if (!Work.Installs && o.Parent == 0) { Work.Relocate(o); return 0; }
+        if (!o.Quiet && !o.Own && ShowFirst()) return 0;
         Work.WaitForParent(o);
         // The installer speaks the language of Windows. The uninstaller is a part of the program, so it speaks as the program does
         if (!Work.Installs && !args.Contains("--language")) Language.Now = Language.Find(Saved.Language(o.Data) ?? "") ?? Language.Now;

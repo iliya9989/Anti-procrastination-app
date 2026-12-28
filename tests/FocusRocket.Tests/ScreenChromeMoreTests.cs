@@ -33,6 +33,25 @@ public class ScreenChromeMoreTests
         Assert.All(Connections(), x => Assert.True(x.StartsWith("127.0.0.1:") || x.StartsWith("0.0.0.0:"), "the program talks to " + x)); // nothing leaves the laptop
     }
 
+    /// <summary>
+    /// After an update of the program: Chrome still works with the files of the previous version, and nobody wants to load the extension by hand again.
+    /// The program puts the new files into the folder with the data and asks the extension to read them.
+    /// </summary>
+    [Fact] public void The_extension_of_the_previous_version_renews_itself()
+    {
+        Native.SetThreadDpiAwarenessContext(-4); string own = Path.Combine(Path.GetDirectoryName(AppDriver.Exe)!, "extension"), script = Path.Combine(own, "background.js"), kept = File.ReadAllText(script), mine = kept.Replace("[47811, 47812, 47813]", $"[{Quiet.Port}, {Quiet.Port + 1}, {Quiet.Port + 2}]"); Assert.NotEqual(kept, mine); ChromeDriver? c = null; string Version(string folder) => System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "manifest.json"))).RootElement.GetProperty("version").GetString()!; string now = Version(own);
+        try
+        {
+            File.WriteAllText(script, mine); using var a = new AppDriver(1, s =>
+            {
+                string old = Path.Combine(s.Folder, "extension"); foreach (var from in Directory.GetFiles(own, "*", SearchOption.AllDirectories)) { string to = Path.Combine(old, Path.GetRelativePath(own, from)); Directory.CreateDirectory(Path.GetDirectoryName(to)!); File.Copy(from, to); }
+                Directory.Delete(Path.Combine(old, "_locales", "cs"), true); string m = Path.Combine(old, "manifest.json"); File.WriteAllText(m, File.ReadAllText(m).Replace($"\"version\": \"{now}\"", "\"version\": \"0.1.3\"")); Lists(s, Site("study.localhost")); c = new ChromeDriver(extension: old);
+            });
+            string folder = Path.Combine(a.Data, "extension"); Assert.NotEqual("0.1.3", now); a.Text("WayTitle", 20); AppDriver.Until(() => Version(folder) == now && Directory.Exists(Path.Combine(folder, "_locales", "cs")), "the new files are in the folder"); a.Click("Настройки"); AppDriver.Until(() => { try { return c!.Worker("chrome.runtime.getManifest().version") == now; } catch (IOException) { return false; } }, "Chrome works with the new version", 20); AppDriver.Until(() => a.Now("ChromeNote") == "На связи", "it is connected again", 15); Assert.False(File.Exists(Path.Combine(a.Data, "errors.log")));
+        }
+        finally { File.WriteAllText(script, kept); c?.Dispose(); }
+    }
+
     static List<string> Connections()
     {
         using var p = Process.Start(new ProcessStartInfo("netstat", "-ano") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!; string all = p.StandardOutput.ReadToEnd(); var ids = AppDriver.Running().Select(x => x.Id.ToString()).ToHashSet();

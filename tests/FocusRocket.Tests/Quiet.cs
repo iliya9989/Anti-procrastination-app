@@ -13,6 +13,8 @@ static class Quiet
     public static readonly int Part = int.Parse(Environment.GetEnvironmentVariable("FOCUS_ROCKET_PART") ?? "0");
     /// <summary>The first of three ports for the program, and the port for the pages of the tests.</summary>
     public static readonly int Port = 47821 + Part * 10, Web = 48300 + Part;
+    /// <summary>Three ports for a check that needs its own link with Chrome. The parts go at the same time, and with the same ports for all of them one part would now and then take the ports of another.</summary>
+    public static int Spare(int check) => 45000 + Part * 30 + check * 3;
     /// <summary>Backspace, as for a person, or a key that no keyboard has.</summary>
     public static readonly uint Key = !Aside ? 0x08 : (uint)(Part < 20 ? 0x7C + Part : 0xAD + Part);
     public static readonly string Args = $"--port {Port}" + (Aside ? $" --door --key {Key}" : "");

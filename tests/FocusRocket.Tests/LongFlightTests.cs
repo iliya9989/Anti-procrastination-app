@@ -22,8 +22,8 @@ public class LongFlightTests
     [Fact] public async Task A_long_flight()
     {
         if (!double.TryParse(Environment.GetEnvironmentVariable("FOCUS_ROCKET_LONG"), System.Globalization.CultureInfo.InvariantCulture, out double minutes)) return;
-        using var a = AppDriver.OutOfSight(47891, s => s.SetSetting("minutes", "240")); a.Text("WayTitle", 20); a.Click("Start"); a.Text("CheckList"); a.Click("Fly"); await Task.Delay(4000);
-        using var chrome = new ClientWebSocket(); chrome.Options.SetRequestHeader("Origin", "chrome-extension://" + ChromeLink.ExtensionId); await chrome.ConnectAsync(new Uri("ws://127.0.0.1:47891/chrome"), default); // an extension that never gets tired
+        using var a = AppDriver.OutOfSight(Quiet.Spare(7), s => s.SetSetting("minutes", "240")); a.Text("WayTitle", 20); a.Click("Start"); a.Text("CheckList"); a.Click("Fly"); await Task.Delay(4000);
+        using var chrome = new ClientWebSocket(); chrome.Options.SetRequestHeader("Origin", "chrome-extension://" + ChromeLink.ExtensionId); await chrome.ConnectAsync(new Uri($"ws://127.0.0.1:{Quiet.Spare(7)}/chrome"), default); // an extension that never gets tired
         var log = new StringBuilder("minute; studied, s; by the clock of the processor, s; by the clock of Windows, s; memory, MB; own memory, MB; handles; GDI; USER; processor time, s\n"); string file = Path.Combine(AppDriver.Shots, "long.txt");
         var main = AppDriver.Running().MaxBy(p => p.PrivateMemorySize64)!; (double Studied, DateTime Saved)? first = null; long start = 0; var t = Stopwatch.StartNew(); int n = 0;
         while (t.Elapsed.TotalMinutes < minutes)
