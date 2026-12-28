@@ -13,6 +13,7 @@
 
   <Style x:Key="Head" TargetType="TextBlock"><Setter Property="FontFamily" Value="{StaticResource HeadFont}" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="TextOptions.TextFormattingMode" Value="Ideal" /><Setter Property="TextOptions.TextRenderingMode" Value="Grayscale" /></Style>
   <Style x:Key="SoftText" TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource Soft}" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
+  <Style x:Key="Section" TargetType="TextBlock"><Setter Property="FontSize" Value="18" /><Setter Property="FontWeight" Value="ExtraBold" /><Setter Property="Margin" Value="0,0,0,10" /></Style>
   <Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Rectangle Stroke="{StaticResource Light}" StrokeThickness="3" RadiusX="16" RadiusY="16" Margin="-4" /></ControlTemplate></Setter.Value></Setter></Style>
 
   <Style x:Key="AnyButton" TargetType="ButtonBase">
@@ -77,6 +78,17 @@
       <ControlTemplate TargetType="RadioButton"><Border x:Name="Line" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,0,0,2" Padding="0,0,0,1"><ContentPresenter /></Border>
         <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Light}" /></Trigger><Trigger Property="IsChecked" Value="True"><Setter Property="Foreground" Value="{StaticResource Gold}" /><Setter TargetName="Line" Property="BorderBrush" Value="{StaticResource Gold}" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
   </Style>
+
+  <!-- On and off -->
+  <Style x:Key="Switch" TargetType="CheckBox"><Setter Property="Cursor" Value="Hand" /><Setter Property="VerticalAlignment" Value="Center" /><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox"><Border x:Name="Track" Width="62" Height="34" CornerRadius="12" Background="{DynamicResource Field}" BorderBrush="{DynamicResource FieldEdge}" BorderThickness="2"><Border x:Name="Knob" Width="24" Height="24" CornerRadius="8" Margin="3" HorizontalAlignment="Left" Background="{StaticResource Soft}" /></Border>
+      <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="Background" Value="{DynamicResource FieldHot}" /></Trigger><Trigger Property="IsChecked" Value="True"><Setter TargetName="Track" Property="Background" Value="{StaticResource Gold}" /><Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource Gold}" /><Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" /><Setter TargetName="Knob" Property="Background" Value="{StaticResource Ink}" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+  <Style TargetType="Slider"><Setter Property="Cursor" Value="Hand" /><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" /><Setter Property="IsMoveToPointEnabled" Value="True" />
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider"><Grid MinHeight="30" Background="Transparent"><Border Height="8" CornerRadius="4" Background="{DynamicResource Field}" /><Track x:Name="PART_Track">
+      <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Focusable="False"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"><Border Height="8" CornerRadius="4,0,0,4" Background="{StaticResource Gold}" Margin="0,0,-4,0" /></Border></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
+      <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Focusable="False"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent" /></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
+      <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Width="18" Height="26" CornerRadius="6" Background="{StaticResource Light}" /></ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track></Grid>
+      <ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
 
   <Style TargetType="TextBox">
     <Setter Property="Foreground" Value="{StaticResource Light}" /><Setter Property="CaretBrush" Value="{StaticResource Light}" /><Setter Property="SelectionBrush" Value="{StaticResource Gold}" /><Setter Property="MinHeight" Value="48" /><Setter Property="Padding" Value="10,0" /><Setter Property="VerticalContentAlignment" Value="Center" />

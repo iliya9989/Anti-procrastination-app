@@ -1,0 +1,18 @@
+<UserControl x:Class="FocusRocket.App.Ui.StatsPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:FocusRocket.App.Ui">
+  <Border Margin="28,16,28,28" Padding="22,18,10,18" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Edge}" BorderThickness="2" CornerRadius="18">
+    <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="0,0,12,0">
+      <DockPanel Margin="0,0,0,14" LastChildFill="False">
+        <TextBlock x:Name="Title" Style="{StaticResource Head}" FontSize="34" VerticalAlignment="Center" AutomationProperties.AutomationId="StatsTitle" />
+        <TextBlock x:Name="Range" Style="{StaticResource SoftText}" VerticalAlignment="Bottom" Margin="18,0,0,5" />
+        <Border DockPanel.Dock="Right" Background="{DynamicResource Field}" CornerRadius="12" Padding="3"><StackPanel Orientation="Horizontal"><RadioButton x:Name="ByWeek" GroupName="Period" Style="{StaticResource Segment}" Content="{ui:T stats.week}" IsChecked="True" Checked="OnPeriod" /><RadioButton x:Name="ByAll" GroupName="Period" Style="{StaticResource Segment}" Content="{ui:T stats.all}" Checked="OnPeriod" /></StackPanel></Border>
+        <StackPanel x:Name="Steps" DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,10,0"><Button x:Name="Earlier" Style="{StaticResource Quiet}" Content="‹" FontSize="26" Width="50" MinHeight="50" Padding="0,0,0,4" Margin="0,0,6,0" Click="OnStep" AutomationProperties.Name="{ui:T stats.earlier}" ToolTip="{ui:T stats.earlier}" /><Button x:Name="Later" Style="{StaticResource Quiet}" Content="›" FontSize="26" Width="50" MinHeight="50" Padding="0,0,0,4" Click="OnStep" AutomationProperties.Name="{ui:T stats.later}" ToolTip="{ui:T stats.later}" /></StackPanel>
+      </DockPanel>
+      <TextBlock x:Name="Nothing" Style="{StaticResource SoftText}" FontSize="17" />
+      <StackPanel x:Name="Everything">
+        <UniformGrid x:Name="Tiles" Rows="1" Margin="-6,0,-6,20" />
+        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="1.15*" /><ColumnDefinition Width="36" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+          <StackPanel><TextBlock x:Name="ChartTitle" Style="{StaticResource Section}" /><Grid x:Name="Chart" Height="222" Margin="0,0,0,18" /><TextBlock x:Name="ReasonsTitle" Text="{ui:T stats.reasons}" Style="{StaticResource Section}" /><StackPanel x:Name="Reasons" /></StackPanel>
+          <StackPanel Grid.Column="2"><TextBlock Text="{ui:T stats.subjects}" Style="{StaticResource Section}" /><StackPanel x:Name="Subjects" Margin="0,0,0,14" /><TextBlock Text="{ui:T stats.foes}" Style="{StaticResource Section}" /><StackPanel x:Name="Foes" /></StackPanel>
+        </Grid></StackPanel>
+    </StackPanel></ScrollViewer></Border>
+</UserControl>

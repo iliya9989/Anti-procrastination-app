@@ -2,13 +2,18 @@ using System.Diagnostics;
 using System.Windows.Threading;
 using FocusRocket.App.Data;
 using FocusRocket.App.Platform;
+using FocusRocket.App.Scene;
 using FocusRocket.Core;
 using Microsoft.Data.Sqlite;
 using Microsoft.Win32;
 
 namespace FocusRocket.App;
 
-public sealed record FlightResult(bool Arrived, BreakReason? Reason, string ReasonText, double Minutes, double Gained, double Before, double After, IReadOnlyList<Rule> Permits, long SubjectId, bool Trial);
+public sealed record FlightResult(bool Arrived, BreakReason? Reason, string ReasonText, double Minutes, double Gained, double Before, double After, IReadOnlyList<Rule> Permits, long SubjectId, bool Trial)
+{
+    /// <summary>The achievements this flight has brought.</summary>
+    public IReadOnlyList<string> Awards { get; init; } = [];
+}
 
 /// <summary>
 /// Puts everything together. Clicks, ticks, messages from Chrome and Windows all come here through
@@ -40,7 +45,6 @@ public sealed class Controller : IDisposable
     public Store Store { get; }
     public bool Mute { get; }
     public bool Quiet { get; }
-    public uint Key { get; }
     public ChromeLink Chrome { get; }
     public Sounds Sounds { get; } = new();
     public Flight? Flight { get; private set; }
@@ -56,9 +60,8 @@ public sealed class Controller : IDisposable
     {
         _ui = ui; _speed = options.Speed; _only = options.Only; _restarts = options.Restarts; _asksIfHere = options.Only is null || options.Still;
         Store = new(options.Folder);
-        Loc.Use(Store.Setting("language"));
-        Mute = options.Mute; Quiet = options.Quiet; Key = options.Key;
-        if (Mute) Sounds.Volume = 0;
+        Mute = options.Mute; Quiet = options.Quiet; _usualKeys = new(Hotkey.Usual.Modifiers, options.Key);
+        Recall();
         bool newFiles = Extension.Prepare(options.Folder);
         if (options.Trace) _trace = s => File.AppendAllText(Path.Combine(options.Folder, "trace.log"), $"{DateTime.Now:HH:mm:ss.fff} {s}\n");
         Chrome = new(a => _ui.BeginInvoke(a)) { Version = Extension.Version, NewFiles = newFiles, FirstPort = options.Port, Trace = _trace };
@@ -70,6 +73,33 @@ public sealed class Controller : IDisposable
         SystemEvents.SessionSwitch += OnSession;
         SystemEvents.SessionEnding += OnEnding;
     }
+
+    // ---- settings ----
+
+    readonly Hotkey _usualKeys; // a test has its own key, because the real one may be taken by the person's program
+    /// <summary>The keys for «Вернуться к учёбе». The mini window takes them for the time of a flight.</summary>
+    public Hotkey Keys { get; private set; }
+    public bool SoundOn { get; private set; }
+    /// <summary>In percent.</summary>
+    public int Volume { get; private set; }
+
+    /// <summary>Reads the settings: at the start and when the data have been replaced by a copy.</summary>
+    void Recall()
+    {
+        Loc.Use(Store.Setting("language"));
+        Motion.Allowed = Store.Setting("motion") != "off";
+        Keys = Hotkey.Read(Store.Setting("keys")) ?? _usualKeys;
+        Volume = int.TryParse(Store.Setting("volume"), out int v) ? Math.Clamp(v, 5, 100) : 60;
+        SoundOn = Store.Setting("sound") != "off";
+        Tune();
+    }
+
+    void Tune() => Sounds.Volume = SoundOn && !Mute ? Volume / 100.0 : 0;
+    public void UseLanguage(string code) { Store.SetSetting("language", code); Loc.Use(code); }
+    public void SetSound(bool on, int volume) { (SoundOn, Volume) = (on, Math.Clamp(volume, 5, 100)); Store.SetSetting("sound", on ? "on" : "off"); Store.SetSetting("volume", Volume.ToString()); Tune(); }
+    public void SetMotion(bool on) { Motion.Allowed = on; Store.SetSetting("motion", on ? "on" : "off"); }
+    public void SetKeys(Hotkey keys) { Keys = keys; Store.SetSetting("keys", keys.Saved); }
+    public void TakeCopy(string file) { Store.TakeCopy(file); Recall(); }
 
     // ---- before the flight ----
 
@@ -281,13 +311,13 @@ public sealed class Controller : IDisposable
         _timer.Stop();
         CloseWarning("broken");
         double before = Store.Points();
-        Store.Finish(f.Data, f.Points);
+        var awards = Store.Finish(f.Data, f.Points);
         Chrome.Watch(false);
         bool arrived = f.Data.State == FlightState.Arrived;
         Sounds.Play(arrived ? Signal.Arrived : Signal.Broken);
         Flight = null; _policy = null;
         KeepAwake();
-        Finished?.Invoke(new(arrived, f.Data.Reason, f.Data.ReasonText, f.Data.Studied.TotalMinutes, f.Points, before, before + f.Points, [.. f.Data.Permits], f.Data.SubjectId, f.Data.Trial));
+        Finished?.Invoke(new(arrived, f.Data.Reason, f.Data.ReasonText, f.Data.Studied.TotalMinutes, f.Points, before, before + f.Points, [.. f.Data.Permits], f.Data.SubjectId, f.Data.Trial) { Awards = [.. awards.Select(a => a.Code)] });
     }
 
     // The disk may be full or the file taken by another program: then the timer waits, and in a few seconds comes the next try

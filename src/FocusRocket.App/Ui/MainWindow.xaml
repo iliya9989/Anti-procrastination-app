@@ -9,8 +9,7 @@
       <DockPanel DockPanel.Dock="Top" Margin="28,14,28,0" Height="52" LastChildFill="False">
         <TextBlock DockPanel.Dock="Left" Text="Focus Rocket" Style="{StaticResource Head}" FontSize="24" Foreground="{StaticResource Gold}" VerticalAlignment="Center" />
         <Border x:Name="Nav" DockPanel.Dock="Right" Background="{DynamicResource Panel}" CornerRadius="14" Padding="4"><StackPanel Orientation="Horizontal">
-          <RadioButton x:Name="NavFlight" Style="{StaticResource Segment}" Content="{ui:T nav.flight}" IsChecked="True" Checked="OnNavigate" /><RadioButton x:Name="NavLists" Style="{StaticResource Segment}" Content="{ui:T nav.lists}" Checked="OnNavigate" /></StackPanel></Border>
-        <Border x:Name="Languages" DockPanel.Dock="Right" Background="{DynamicResource Panel}" CornerRadius="14" Padding="4" Margin="0,0,10,0"><StackPanel x:Name="LanguageList" Orientation="Horizontal" /></Border>
+          <RadioButton x:Name="NavFlight" Style="{StaticResource Segment}" Content="{ui:T nav.flight}" IsChecked="True" Checked="OnNavigate" /><RadioButton x:Name="NavLists" Style="{StaticResource Segment}" Content="{ui:T nav.lists}" Checked="OnNavigate" /><RadioButton x:Name="NavAwards" Style="{StaticResource Segment}" Content="{ui:T nav.awards}" Checked="OnNavigate" /><RadioButton x:Name="NavStats" Style="{StaticResource Segment}" Content="{ui:T nav.stats}" Checked="OnNavigate" /><RadioButton x:Name="NavSettings" Style="{StaticResource Segment}" Content="{ui:T nav.settings}" Checked="OnNavigate" /></StackPanel></Border>
       </DockPanel>
       <Grid>
         <!-- Home -->
@@ -39,11 +38,15 @@
         <Border x:Name="ResultPage" Visibility="Collapsed" VerticalAlignment="Bottom" Margin="28,0,28,28" Padding="26,22,26,26" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Edge}" BorderThickness="2" CornerRadius="18">
           <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
             <StackPanel VerticalAlignment="Center"><TextBlock x:Name="ResultTitle" Style="{StaticResource Head}" FontSize="42" AutomationProperties.AutomationId="ResultTitle" /><TextBlock x:Name="ResultLine" FontSize="17" Margin="0,8,0,0" TextWrapping="Wrap" AutomationProperties.AutomationId="ResultLine" /><TextBlock x:Name="ResultWay" Style="{StaticResource SoftText}" AutomationProperties.AutomationId="ResultWay" /></StackPanel>
-            <StackPanel Grid.Column="1" Margin="30,0,20,0" VerticalAlignment="Center"><TextBlock x:Name="ResultNote" Style="{StaticResource SoftText}" />
+            <ScrollViewer Grid.Column="1" MaxHeight="330" VerticalScrollBarVisibility="Auto" VerticalAlignment="Center" Margin="30,0,8,0"><StackPanel Margin="0,0,12,0"><TextBlock x:Name="ResultNote" Style="{StaticResource SoftText}" />
+              <TextBlock x:Name="AwardsTitle" Text="{ui:T result.awards}" Style="{StaticResource SoftText}" Margin="0,4,0,6" /><WrapPanel x:Name="AwardChips" /><StackPanel x:Name="Met" />
               <ItemsControl x:Name="PermitList" Focusable="False"><ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,8,0,0"><TextBlock Style="{StaticResource SoftText}"><Run Text="{ui:T result.permitted}" /> <Run Text="{Binding Title, Mode=OneWay}" Foreground="{StaticResource Light}" /></TextBlock>
-                <WrapPanel Margin="0,6,0,0"><Button Style="{StaticResource Quiet}" Content="{ui:T result.toWhite}" Margin="0,0,6,0" Click="OnPermitToWhite" /><Button Style="{StaticResource Quiet}" Content="{ui:T result.toStop}" Margin="0,0,6,0" Click="OnPermitToStop" /><Button Style="{StaticResource Quiet}" Content="{ui:T result.forget}" Click="OnPermitForget" /></WrapPanel></StackPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel>
-            <Button Grid.Column="2" Style="{StaticResource Primary}" Content="{ui:T result.again}" VerticalAlignment="Center" Click="OnAgain" />
+                <WrapPanel Margin="0,6,0,0"><Button Style="{StaticResource Quiet}" Content="{ui:T result.toWhite}" Margin="0,0,6,0" Click="OnPermitToWhite" /><Button Style="{StaticResource Quiet}" Content="{ui:T result.toStop}" Margin="0,0,6,0" Click="OnPermitToStop" /><Button Style="{StaticResource Quiet}" Content="{ui:T result.forget}" Click="OnPermitForget" /></WrapPanel></StackPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel></ScrollViewer>
+            <StackPanel Grid.Column="2" VerticalAlignment="Center"><Button Style="{StaticResource Primary}" Content="{ui:T result.again}" Click="OnAgain" /><Button Style="{StaticResource Second}" Content="{ui:T nav.stats}" Margin="0,16,0,0" Click="OnToStats" /></StackPanel>
           </Grid></Border>
+        <ui:AwardsPage x:Name="AwardsPage" Visibility="Collapsed" />
+        <ui:StatsPage x:Name="StatsPage" Visibility="Collapsed" />
+        <ui:SettingsPage x:Name="SettingsPage" Visibility="Collapsed" />
         <!-- Lists -->
         <Border x:Name="ListsPage" Visibility="Collapsed" Margin="28,16,28,28" Padding="22,20" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Edge}" BorderThickness="2" CornerRadius="18">
           <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="262" /><ColumnDefinition Width="22" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
@@ -112,6 +115,8 @@
             <StackPanel VerticalAlignment="Center" Margin="0,0,12,0"><TextBlock Text="{Binding Name}" FontWeight="ExtraBold" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Why}" FontSize="14" Style="{StaticResource SoftText}" /></StackPanel></DockPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer></DockPanel></Border>
         <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,20,0,0"><Button x:Name="FlyButton" Style="{StaticResource Primary}" Click="OnFly" AutomationProperties.AutomationId="Fly" /><Button Style="{StaticResource Second}" Content="{ui:T common.cancel}" MinHeight="56" Margin="14,0,0,0" Click="OnCheckCancel" /></StackPanel></Grid></Border>
     </Grid>
+    <!-- The introduction for a new person; the help about Chrome opens over it -->
+    <ui:TourView x:Name="Tour" Visibility="Collapsed" />
     <!-- One dialog for everything else -->
     <Grid x:Name="DialogShade" Background="{DynamicResource Shade}" Visibility="Collapsed">
       <Border Width="600" VerticalAlignment="Center" Padding="30,28,30,34" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource FieldEdge}" BorderThickness="2" CornerRadius="20"><StackPanel>

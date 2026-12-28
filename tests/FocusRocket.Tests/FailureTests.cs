@@ -77,7 +77,7 @@ public class TimeTests
     /// <summary>The clock of Windows can be moved, by hand or by itself, so it only names days and moments. Time is measured by the clock of the processor.</summary>
     [Fact] public void Nothing_is_measured_by_the_clock_of_Windows()
     {
-        var bad = Directory.GetFiles(Source, "*.cs", SearchOption.AllDirectories).Where(f => !f.Contains("\\obj\\") && !f.Contains("\\bin\\")).SelectMany(f => File.ReadLines(f).Select(l => l.Split("//")[0]).Where(l => l.Contains("UtcNow") || Regex.IsMatch(l, @"DateTime\.Now(?!:yyyy-MM-dd|:HH:mm:ss|\)\))")).Select(l => Path.GetFileName(f) + ": " + l.Trim()));
+        var bad = Directory.GetFiles(Source, "*.cs", SearchOption.AllDirectories).Where(f => !f.Contains("\\obj\\") && !f.Contains("\\bin\\")).SelectMany(f => File.ReadLines(f).Select(l => l.Split("//")[0]).Where(l => l.Contains("UtcNow") || Regex.IsMatch(l, @"(?<!FromDateTime\()DateTime\.Now(?!:yyyy-MM-dd|:HH:mm:ss|\.Year)")).Select(l => Path.GetFileName(f) + ": " + l.Trim()));
         Assert.Empty(bad);
     }
 

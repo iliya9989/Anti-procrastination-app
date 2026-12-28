@@ -46,7 +46,7 @@ public partial class MiniWindow : Window
             _handle = new WindowInteropHelper(this).Handle;
             Native.MakeNoActivate(_handle);
             HwndSource.FromHwnd(_handle).AddHook(Hook);
-            HotkeyWorks = !_c.Quiet && Native.RegisterHotKey(_handle, HotkeyId, 0x4003, _c.Key); // Ctrl + Alt + Backspace, without repeats
+            HotkeyWorks = !_c.Quiet && _c.Keys.Take(_handle, HotkeyId);
             Place(); // the size is already known, and the window is not shown yet
         };
         Closing += (_, e) => { if (!_finished) { e.Cancel = true; Hide(); } };

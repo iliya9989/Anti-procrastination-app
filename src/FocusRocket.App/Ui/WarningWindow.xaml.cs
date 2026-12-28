@@ -67,7 +67,7 @@ public partial class WarningWindow : Window
         int left = Math.Max(0, (int)Math.Ceiling(f.Data.CountdownLeft.TotalSeconds - 1e-6));
         Count.Text = left.ToString();
         Text.Text = f.AwaitsPerson ? Loc.T("warning.awaits") : Loc.T(f.Data.Trial ? "warning.orTrial" : "warning.orBreak", Loc.N(f.Violators.Count > 1 ? "warning.closeMany" : "warning.closeOne", left));
-        Hint.Text = _c.Stuck ? Loc.T("warning.stuck") : HotkeyWorks ? Loc.T("warning.keys") : "";
+        Hint.Text = _c.Stuck ? Loc.T("warning.stuck") : HotkeyWorks ? Loc.T("warning.keys", _c.Keys.Name) : "";
         Hint.Visibility = Hint.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 

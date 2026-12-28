@@ -34,8 +34,7 @@ public abstract class SceneView : FrameworkElement
     void Frame()
     {
         if (ActualWidth < 1 || Window.GetWindow(this) is not { WindowState: not WindowState.Minimized }) return;
-        // «Показывать анимацию» is switched off in Windows: one still picture
-        double t = SystemParameters.ClientAreaAnimation ? 3 + _shown.Elapsed.TotalSeconds : 3;
+        double t = Motion.On ? 3 + _shown.Elapsed.TotalSeconds : 3;
         if (Draw(t) is not { } c) return;
         if (_picture is null || _picture.PixelWidth != c.Width || _picture.PixelHeight != c.Height) { _picture = new(c.Width, c.Height, 96, 96, PixelFormats.Bgr32, null); InvalidateVisual(); }
         _picture.WritePixels(new Int32Rect(0, 0, c.Width, c.Height), c.Data, c.Width * 4, 0);

@@ -18,7 +18,7 @@ sealed class AppDriver : IDisposable
     public string Data { get; } = Path.Combine(Path.GetTempPath(), "focus-rocket-screen-" + Guid.NewGuid().ToString("N"));
     AppDriver(string data, string args) { Data = data; _args = args; Launch(); }
     /// <summary>A flight nobody sees: the mini window is far away from the screens, the keys are not taken.</summary>
-    public static AppDriver OutOfSight(int port, Action<Store> prepare) { string data = Path.Combine(Path.GetTempPath(), "focus-rocket-long-" + Guid.NewGuid().ToString("N")); using (var s = new Store(data, "ru")) prepare(s); return new(data, $"--speed 1 --only 4 --mute --quiet --port {port}"); }
+    public static AppDriver OutOfSight(int port, Action<Store> prepare) { string data = Path.Combine(Path.GetTempPath(), "focus-rocket-long-" + Guid.NewGuid().ToString("N")); using (var s = new Store(data, "ru")) { NotNew(s); prepare(s); } return new(data, $"--speed 1 --only 4 --mute --quiet --port {port}"); }
     readonly string _args;
 
     // A stopped run could not clean up after itself
@@ -29,9 +29,12 @@ sealed class AppDriver : IDisposable
     public AppDriver(double speed, params uint[] watch) : this(speed, watch, null) { }
     /// <summary>The question whether the person is here comes as in life. In other tests it does not: nobody touches the mouse there.</summary>
     public static AppDriver Alone(double speed, Action<Store> prepare, params uint[] watch) => new(speed, watch, prepare, " --still");
-    AppDriver(double speed, uint[] watch, Action<Store>? prepare, string more = "") { using (var s = new Store(Data, "ru")) prepare?.Invoke(s); _args = $"--speed {speed.ToString(System.Globalization.CultureInfo.InvariantCulture)} --only {string.Join(',', watch.Append(4u))} --mute --trace {Quiet.Args}{more}"; Launch(); }
+    AppDriver(double speed, uint[] watch, Action<Store>? prepare, string more = "") { using (var s = new Store(Data, "ru")) { NotNew(s); prepare?.Invoke(s); } _args = $"--speed {speed.ToString(System.Globalization.CultureInfo.InvariantCulture)} --only {string.Join(',', watch.Append(4u))} --mute --trace {Quiet.Args}{more}"; Launch(); }
     /// <summary>New data in another language, as a new person would have.</summary>
-    public AppDriver(string language, Action<Store>? prepare = null, uint watch = 4) { using (var s = new Store(Data, language)) prepare?.Invoke(s); _args = $"--speed 60 --only {watch} --mute {Quiet.Args}"; Launch(); }
+    public AppDriver(string language, Action<Store>? prepare = null, uint watch = 4) { using (var s = new Store(Data, language)) { NotNew(s); prepare?.Invoke(s); } _args = $"--speed 60 --only {watch} --mute {Quiet.Args}"; Launch(); }
+
+    /// <summary>The introduction is only for the checks that ask for it: s.SetSetting("tour", "new").</summary>
+    static void NotNew(Store s) => s.SetSetting("tour", "done");
 
     static string? _last;
     public void Launch() { _last = Data; var i = new ProcessStartInfo(Exe, $"--data \"{Data}\"") { UseShellExecute = false }; i.Environment["DOTNET_ROOT"] = Path.Combine(Root, ".tools", "dotnet"); i.Environment["FOCUS_ROCKET_TEST"] = _args; Process.Start(i)!.Dispose(); }

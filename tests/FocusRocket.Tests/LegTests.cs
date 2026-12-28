@@ -44,7 +44,7 @@ public class LegTests
     [Fact] public void Meetings_stand_where_the_plan_puts_them()
     {
         Loc.Use("ru"); Assert.Equal(["36 203 км", "1,5 млн км", "26,3 млн км", "52,1 млн км", "80,0 млн км", "164,0 млн км", "264,0 млн км", "440,0 млн км", "602,9 млн км", "636,4 млн км", "821,4 млн км", "1,0 млрд км", "1,3 млрд км"], Route.Meetings.Select(m => Texts.Distance(m.Km).Replace('\u00A0', ' ')));
-        Assert.Equal("78 млн км", Texts.Round(78e6).Replace('\u00A0', ' ')); Assert.Equal("4,2 светового года", Texts.Round(4.2 * 9.4607e12)); Assert.All(Route.Meetings, m => { Assert.DoesNotContain(m.Key, m.Name); Assert.EndsWith(".", m.Fact); });
+        Assert.Equal("78 млн км", Texts.Round(78e6).Replace('\u00A0', ' ')); Assert.Equal("4,2 светового года", Texts.Round(4.2 * 9.4607e12).Replace('\u00A0', ' ')); Assert.All(Route.Meetings, m => { Assert.DoesNotContain(m.Key, m.Name); Assert.EndsWith(".", m.Fact); });
         var steps = Route.Stops.Select(s => s.Points).Concat(Route.Meetings.Select(m => m.Points)).Where(p => p <= 3150).Order().ToList(); Assert.True(steps.Zip(steps.Skip(1), (a, b) => b - a).Max() <= 420, "something new at least every second day, 3.5 hours each"); Loc.Use("ru");
     }
 

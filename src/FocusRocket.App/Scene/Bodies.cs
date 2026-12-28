@@ -55,7 +55,7 @@ static class Bodies
         0 => Earth(r), // starts with Europe and Africa
         1 => Globe(r, "moon", MoonColours, -10, -.2, .12, gain: .96),
         2 => Globe(r, "mars", MarsColours, -62, -.25, .44, gain: .96),
-        3 => Stones(r, 11, (1.32, -.3, 9), (.95, -1.12, 6), (1.62, -.62, 4), (1.18, -.86, 3), (1.95, -.12, 6), (2.3, -.5, 3), (.35, -1.3, 4)),
+        3 => Stones(r, 11, (1.32, -.3, 9), (1.07, -.78, 5), (1.62, -.62, 4), (1.95, -.12, 6), (2.3, -.5, 3), (.86, -1.02, 3)),
         4 => Globe(r, "jupiter", JupiterColours, -30, -.9, 2.75), // turned so that the Great Red Spot passes through the part that can be seen
         _ => Saturn(r * 7 / 10, 0, -.8, .8, .97),
     };

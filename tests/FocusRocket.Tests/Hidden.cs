@@ -40,7 +40,7 @@ sealed class Hidden : IDisposable
     public FrameworkElement Root => (FrameworkElement)Window.Content;
     public double Width { get; set; } = 1200; public double Height { get; set; } = 761;
 
-    Hidden(Action<Store>? prepare) { using (var s = new Store(_dir, "ru")) prepare?.Invoke(s); Controller = new(new Options(_dir, false, 0, 1, new HashSet<uint> { 4 }, true, false, 47881, true), Dispatcher.CurrentDispatcher); Window = Fresh(); Layout(); NothingIsShown(); }
+    Hidden(Action<Store>? prepare) { using (var s = new Store(_dir, "ru")) { s.SetSetting("tour", "done"); prepare?.Invoke(s); } Controller = new(new Options(_dir, false, 0, 1, new HashSet<uint> { 4 }, true, false, 47881, true), Dispatcher.CurrentDispatcher); Window = Fresh(); Layout(); NothingIsShown(); }
     // A window that is never shown does not know its scale, and without it WPF cannot measure text
     MainWindow Fresh() { var w = new MainWindow(Controller); VisualTreeHelper.SetRootDpi(w, new DpiScale(1, 1)); return w; }
     public void Again() { Window.Close(); Window = Fresh(); }
@@ -53,6 +53,8 @@ sealed class Hidden : IDisposable
     public void Until(Func<bool> done, string what, double seconds = 5) { var t = System.Diagnostics.Stopwatch.StartNew(); while (!done()) { Assert.True(t.Elapsed.TotalSeconds < seconds, "did not happen: " + what); Pump(20); } Layout(); }
 
     public T Named<T>(string name) where T : class => (T)Window.FindName(name);
+    /// <summary>A part of one of the pages that have a file of their own.</summary>
+    public T Inside<T>(string page, string name) where T : class => (T)((FrameworkElement)Window.FindName(page)).FindName(name);
     public object? Invoke(string method, params object?[] a) => typeof(MainWindow).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(Window, a);
     public object? Field(string name) => typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Window);
 
@@ -66,7 +68,7 @@ sealed class Hidden : IDisposable
     public void Click(string name)
     {
         var b = All(Root).OfType<ButtonBase>().FirstOrDefault(x => Seen(x) && x.IsEnabled && NameOf(x) == name) ?? throw new Exception($"there is no button «{name}», but there are: {string.Join(" | ", Buttons)}");
-        if (b is RadioButton r) r.IsChecked = true; else b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); Layout();
+        if (b is RadioButton r) r.IsChecked = true; else { if (b is CheckBox c) c.IsChecked = c.IsChecked != true; b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); } Layout();
     }
     public void Type(string box, string text) { Named<TextBox>(box).Text = text; Layout(); }
 }

@@ -316,7 +316,7 @@ public partial class MainWindow
             if (d.All[i].Tab == d.Tab) continue;
             double go = i > d.From && i <= to ? -me.Height : i < d.From && i >= to ? me.Height : 0;
             if (d.All[i].Tab.RenderTransform is not TranslateTransform t || t.IsFrozen) d.All[i].Tab.RenderTransform = t = new();
-            t.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(go, TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 110 : 0)));
+            t.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(go, TimeSpan.FromMilliseconds(Motion.On ? 110 : 0)));
         }
     }
 

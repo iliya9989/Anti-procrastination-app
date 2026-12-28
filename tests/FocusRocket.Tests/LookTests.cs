@@ -72,6 +72,32 @@ public class LookTests
         a.Text("WayTitle", 20); Thread.Sleep(2200); AppDriver.Shot("Focus Rocket", $"way-{points}");
     }
 
+    /// <summary>Some weeks of flights, so that the pages have something to show.</summary>
+    internal static void Fly(Store s, int flights, double minutes)
+    {
+        string[] names = ["Algebra a početní příklady", "Physical Geography", "Introduction to Art History", "Fyzika"], foes = ["Telegram", "YouTube", "Discord", "instagram.com", "Spotify", "novinky.cz"];
+        for (int i = flights; i > 0; i--)
+        {
+            var at = DateTimeOffset.Now.AddHours(-i * 9); bool fell = i % 6 == 4; double done = fell ? minutes * .7 : minutes; int who = i * 7 % 4; var d = new FlightData { SubjectId = who + 1, SubjectName = names[who], Planned = TimeSpan.FromMinutes(minutes), Studied = TimeSpan.FromMinutes(done), State = fell ? FlightState.Broken : FlightState.Arrived, Reason = fell ? (BreakReason)(i / 6 % 3) : null, ReasonText = fell ? foes[i % 3] : "", StartedAt = at.AddMinutes(-minutes), Warnings = i % 4 };
+            d.SecondsByDay[at.LocalDateTime.ToString("yyyy-MM-dd")] = done * 60; for (int k = 0; k < i % 4; k++) s.AddViolation(d.Id, foes[(i * 5 + k * k) % 6], at, 4 + k, "cleared"); s.Finish(d, fell ? done * .3 : done);
+        }
+    }
+
+    /// <summary>Every page of the main window with data in it, in both languages.</summary>
+    [Theory] [InlineData("ru", 6)] [InlineData("en", 40)] public void Pages(string code, int flights)
+    {
+        Native.SetThreadDpiAwarenessContext(-4); var l = new Language(code); using var a = new AppDriver(code, s => { Fill(s); s.AddSubject("Fyzika", "comet"); Fly(s, flights, 45); }); a.Text("WayTitle", 20); Thread.Sleep(1200);
+        foreach (string page in new[] { "awards", "stats", "settings" }) { a.Click(l.T("nav." + page)); Thread.Sleep(500); AppDriver.Shot("Focus Rocket", $"{code}-{page}"); }
+        a.Click(l.T("nav.stats")); a.Click(l.T("stats.all")); Thread.Sleep(400); AppDriver.Shot("Focus Rocket", $"{code}-stats-all");
+    }
+
+    /// <summary>Every step of the introduction.</summary>
+    [Theory] [InlineData("ru")] [InlineData("en")] public void Tour(string code)
+    {
+        Native.SetThreadDpiAwarenessContext(-4); using var a = new AppDriver(code, s => s.SetSetting("tour", "new")); a.Text("TourTitle", 20); Thread.Sleep(900);
+        for (int i = 0; i < 6; i++) { AppDriver.Shot("Focus Rocket", $"{code}-tour-{i}"); if (i < 5) a.Click("TourNext"); Thread.Sleep(350); }
+    }
+
     /// <summary>Tries the upgrade on a copy of real data: FOCUS_ROCKET_DB=folder. The original is only read, and only numbers are written down.</summary>
     [Fact] public void Upgrade_of_a_copy()
     {

@@ -14,7 +14,7 @@ if [ ! .tools/programs/Aside.exe -nt tests/aside/Aside.cs ]; then
 fi
 
 unseen() { # the number of the part and its command line
-  local dir=".tools/aside/$1"; mkdir -p "$dir/program"; cp -ru src/FocusRocket.App/bin/Debug/net10.0-windows/. "$dir/program/" # a part stops only its own copy of the program
+  local dir=".tools/aside/$1"; mkdir -p "$dir/program"; cp -rpu src/FocusRocket.App/bin/Debug/net10.0-windows/. "$dir/program/" # a part stops only its own copy of the program. With the times of the files, otherwise an old copy may look newer
   FOCUS_ROCKET_PART=$1 FOCUS_ROCKET_EXE="${FOCUS_ROCKET_EXE:-$(cygpath -w "$PWD/$dir/program/FocusRocket.exe")}" ASIDE_NAME="FocusRocketChecks$1" ASIDE_LINE="$2" .tools/programs/Aside.exe > "$dir/log.txt" 2>&1
 }
 

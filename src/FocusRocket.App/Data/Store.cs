@@ -31,12 +31,19 @@ public sealed class Store : IDisposable
         string path = Path.Combine(folder, FileName);
         if (OpenSound(path) is { } sound) _db = sound; else (_db, Restored) = Restore(path);
         Run("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;");
+        Prepare(language);
+        if (!File.Exists(Path.Combine(Copies, TodayCopy))) BackUpToday();
+    }
+
+    /// <summary>Brings the file to the present version and adds what older versions did not have.</summary>
+    void Prepare(string? language)
+    {
         long version = One<long>("PRAGMA user_version");
         if (version > SchemaVersion) throw new InvalidOperationException(Loc.T("crash.newer"));
         if (version == 0) Create(language ?? Loc.ForSystem());
         else if (version < SchemaVersion) Upgrade(version);
         if (Setting("trials") is null) SetSetting("trials", (FlightCount() + MoreTrials).ToString()); // data from before release 0.1.3: more trial flights while the program is being tested
-        if (!File.Exists(Path.Combine(Copies, TodayCopy))) BackUpToday();
+        Reward(); // the first start after release 0.1: the flights so far bring their achievements
     }
 
     /// <summary>Opens the file and makes sure it can be read to the end. Null when it is damaged.</summary>
@@ -203,8 +210,31 @@ public sealed class Store : IDisposable
 
     public FlightData? LoadCurrent() => One<string>("SELECT data FROM current_flight") is { } json ? JsonSerializer.Deserialize<FlightData>(json) : null;
 
+    // ---- achievements ----
+
+    /// <summary>Gives everything the flights have earned and that is not there yet. If it cannot be written down now, the next time will do.</summary>
+    /// <returns>Only the new ones, in the order they were earned.</returns>
+    List<Award> Reward()
+    {
+        try
+        {
+            var earned = Core.Awards.From(Many("SELECT id, ended_at, arrived, warnings, points FROM flights ORDER BY started_at, ended_at", r => new Flown(r.GetString(0), Time(r.GetString(1)), r.GetInt64(2) != 0, (int)r.GetInt64(3), r.GetDouble(4))));
+            if (earned.Count == One<long>("SELECT count(*) FROM achievements")) return [];
+            using var t = _db.BeginTransaction();
+            var fresh = earned.Where(a => Run("INSERT OR IGNORE INTO achievements VALUES($c, $a, $f)", ("$c", a.Code), ("$a", a.At.ToString("O")), ("$f", a.Flight)) > 0).ToList();
+            t.Commit();
+            return fresh;
+        }
+        catch (SqliteException) { return []; }
+    }
+
+    public List<Award> Awards() => Many("SELECT code, at, flight_id FROM achievements ORDER BY at", r => new Award(r.GetString(0), Time(r.GetString(1)), r.GetString(2)));
+
+    static DateTimeOffset Time(string s) => DateTimeOffset.Parse(s, CultureInfo.InvariantCulture);
+
     /// <summary>The result and the end of the current flight are one step: points cannot be lost or given twice.</summary>
-    public void Finish(FlightData d, double points)
+    /// <returns>The achievements this flight has brought.</returns>
+    public List<Award> Finish(FlightData d, double points)
     {
         using var t = _db.BeginTransaction();
         bool isNew = Run("""
@@ -215,8 +245,47 @@ public sealed class Store : IDisposable
         if (isNew) foreach (var (day, s) in d.SecondsByDay) Run("INSERT INTO study_days VALUES($f, $d, $s)", ("$f", d.Id.ToString()), ("$d", day), ("$s", s));
         Run("DELETE FROM current_flight");
         t.Commit();
+        var fresh = isNew ? Reward() : [];
         if (isNew) BackUpToday();
+        return fresh;
     }
+
+    // ---- statistics ----
+
+    /// <summary>The first day of study, or null when there were no flights yet.</summary>
+    public DateOnly? FirstDay() => One<string>("SELECT min(day) FROM study_days") is { } d ? DateOnly.Parse(d, CultureInfo.InvariantCulture) : null;
+
+    public DateOnly? LastDay() => One<string>("SELECT max(day) FROM study_days") is { } d ? DateOnly.Parse(d, CultureInfo.InvariantCulture) : null;
+
+    /// <summary>
+    /// Everything about the days from the first to the last one, both included. Time goes to the day it was spent on, so a flight through
+    /// midnight is in two days; the flight itself belongs to the day it began. A removed list keeps its name here.
+    /// </summary>
+    public Summary Between(DateOnly first, DateOnly last)
+    {
+        string a = first.ToString("yyyy-MM-dd"), b = last.ToString("yyyy-MM-dd");
+        const string subject = "ifnull((SELECT name FROM subjects WHERE id = f.subject_id), f.subject)", began = "substr(f.started_at, 1, 10) BETWEEN $a AND $b"; // the time is kept as the clock showed it then
+        var days = Many("SELECT day, sum(seconds) / 60 FROM study_days WHERE day BETWEEN $a AND $b GROUP BY day", r => (r.GetString(0), r.GetDouble(1)), ("$a", a), ("$b", b)).ToDictionary(x => x.Item1, x => x.Item2);
+        var flights = Many($"SELECT f.arrived, f.reason, f.studied_s / 60 - f.points FROM flights f WHERE {began}", r => (Arrived: r.GetInt64(0) != 0, Reason: r.IsDBNull(1) ? null : r.GetString(1), Lost: r.GetDouble(2)), ("$a", a), ("$b", b));
+        return new(
+            [.. Enumerable.Range(0, last.DayNumber - first.DayNumber + 1).Select(first.AddDays).Select(d => (d, days.GetValueOrDefault(d.ToString("yyyy-MM-dd"))))],
+            Many($"SELECT {subject}, sum(s.seconds) / 60 AS m FROM study_days s JOIN flights f ON f.id = s.flight_id WHERE s.day BETWEEN $a AND $b GROUP BY f.subject_id ORDER BY m DESC", r => new Row(r.GetString(0), r.GetDouble(1)), ("$a", a), ("$b", b)),
+            flights.Count(f => f.Arrived), flights.Count(f => !f.Arrived), flights.Where(f => !f.Arrived).Sum(f => f.Lost),
+            [.. flights.Where(f => !f.Arrived).GroupBy(f => Enum.TryParse(f.Reason, out BreakReason r) ? r : BreakReason.Stopped).Select(g => (g.Key, g.Count())).OrderByDescending(x => x.Item2)],
+            // What was permitted «for study» or turned out to be a window of the system did not distract
+            Many("SELECT name, count(*) AS n FROM violations WHERE substr(at, 1, 10) BETWEEN $a AND $b AND outcome NOT IN ('permitted', 'service') GROUP BY name ORDER BY n DESC, name", r => new Row(r.GetString(0), r.GetInt64(1)), ("$a", a), ("$b", b)));
+    }
+
+    /// <summary>The journal of what has distracted. Flights, points and achievements stay. The copies forget it as well, otherwise it would only seem to be gone.</summary>
+    public void ClearJournal()
+    {
+        const string forget = "DELETE FROM violations; VACUUM";
+        Run(forget);
+        foreach (var file in Directory.Exists(Copies) ? Directory.GetFiles(Copies, "*.db") : [])
+            try { using var c = Open(file, SqliteOpenMode.ReadWrite); using var q = c.CreateCommand(); q.CommandText = forget; q.ExecuteNonQuery(); } catch (SqliteException) { } // a damaged copy, or a very old one
+        BackUpToday();
+    }
+    public long JournalLines() => One<long>("SELECT count(*) FROM violations");
 
     /// <param name="outcome">permitted, service, pause, broken, cleared or trial.</param>
     public void AddViolation(Guid flight, string name, DateTimeOffset at, double seconds, string outcome) =>
@@ -249,7 +318,40 @@ public sealed class Store : IDisposable
     /// <summary>Tries a real record. False when the disk is full, the file is taken by another program or may not be changed.</summary>
     public bool CanSave() { try { SetSetting("checked", Now()); return true; } catch (SqliteException) { return false; } }
 
-    string Copies => Path.Combine(Folder, "backups");
+    public string Copies => Path.Combine(Folder, "backups");
+    public DateTime? LastCopy() => Directory.Exists(Copies) ? Directory.GetFiles(Copies, "focus-rocket-*.db").Select(File.GetLastWriteTime).OrderDescending().Cast<DateTime?>().FirstOrDefault() : null;
+
+    public Contents Contents() => ContentsOf(_db);
+    static Contents ContentsOf(SqliteConnection c)
+    {
+        double Ask(string sql) { using var q = c.CreateCommand(); q.CommandText = sql; return Convert.ToDouble(q.ExecuteScalar(), CultureInfo.InvariantCulture); }
+        return new((int)Ask("SELECT count(*) FROM subjects WHERE hidden = 0"), (int)Ask("SELECT count(*) FROM flights"), Ask("SELECT ifnull(sum(points), 0) FROM flights"));
+    }
+
+    /// <summary>What is in a copy. Null when the file is damaged, was made by a newer version or is something else.</summary>
+    public static Contents? Look(string file)
+    {
+        try
+        {
+            using var c = Open(file, SqliteOpenMode.ReadOnly);
+            using var q = c.CreateCommand();
+            q.CommandText = "PRAGMA quick_check(1)";
+            if (q.ExecuteScalar() is not "ok") return null;
+            q.CommandText = "PRAGMA user_version";
+            return q.ExecuteScalar() is >= 1L and <= SchemaVersion ? ContentsOf(c) : null;
+        }
+        catch (SqliteException) { return null; }
+    }
+
+    /// <summary>Everything becomes as it was in the copy, in one step. What was here goes to a copy of its own first.</summary>
+    public void TakeCopy(string file)
+    {
+        BackUp($"before-return-{DateTime.Now:yyyy-MM-dd-HHmmss}.db");
+        using (var c = Open(file, SqliteOpenMode.ReadOnly)) c.BackupDatabase(_db);
+        Run("PRAGMA journal_mode=WAL");
+        Prepare(null);
+        BackUpToday();
+    }
     static string TodayCopy => $"focus-rocket-{DateTime.Now:yyyy-MM-dd}.db";
 
     /// <summary>Every flight renews the copy of the day, so nothing is lost even if the program stays open for a week. Trouble with copies is not a reason to stop.</summary>

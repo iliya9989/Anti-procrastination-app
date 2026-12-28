@@ -11,7 +11,6 @@ using FocusRocket.App.Platform;
 using FocusRocket.App.Scene;
 using FocusRocket.Core;
 using Canvas = System.Windows.Controls.Canvas;
-using Translation = FocusRocket.Core.Language; // a window has its own property Language
 
 namespace FocusRocket.App.Ui;
 
@@ -71,13 +70,24 @@ public partial class MainWindow : Window
         Closed += (_, _) => Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnScreens;
         HomePage.SizeChanged += (_, _) => { PlaceGoal(); PlaceHints(); };
         _checking.Tick += (_, _) => RefreshCheck();
-        BuildLanguages();
+        SettingsPage.Connect(c, Ask);
+        SettingsPage.DataReplaced += OnDataReplaced;
+        SettingsPage.TourAsked += () => Tour.Begin(NothingAllowed());
+        Tour.Connect(c);
+        Tour.ChromeHelpAsked += () => OnChromeHelp(this, new());
+        Tour.Over += toLists => { _c.Store.SetSetting("tour", "done"); if (toLists) NavLists.IsChecked = true; };
+        Loc.Changed += Translate;
+        Closed += (_, _) => Loc.Changed -= Translate;
         BuildIcons();
         RecallPlan();
         _ready = true;
         LoadSubjects();
         ShowHome();
+        // Those who have already flown know everything, even if they have never seen it
+        if (c.Store.Setting("tour") != "done" && c.Store.FlightCount() == 0 && c.Unfinished() is null) Tour.Begin(NothingAllowed());
     }
+
+    bool NothingAllowed() => _c.Store.Subjects().TrueForAll(s => !_c.Store.Rules(s.Id).Exists(r => r.Rule.Allow));
 
     // A screen was plugged in or out, and the one that is left may be smaller
     void OnScreens(object? s, EventArgs e) => Dispatcher.BeginInvoke(async () => { await Task.Delay(600); if (IsVisible && _c.Flight is null) Fit(); });
@@ -104,25 +114,28 @@ public partial class MainWindow : Window
 
     // ---- language ----
 
-    void BuildLanguages()
-    {
-        foreach (string code in Translation.Codes.Reverse())
-        {
-            string name = new Translation(code).Name;
-            var b = new RadioButton { Style = (Style)FindResource("Segment"), GroupName = "Language", Content = code.ToUpperInvariant(), Padding = new Thickness(10, 2, 10, 2), IsChecked = code == Loc.Now.Code, ToolTip = name };
-            System.Windows.Automation.AutomationProperties.SetName(b, name);
-            b.Checked += (_, _) => { _c.Store.SetSetting("language", code); Loc.Use(code); Translate(); };
-            LanguageList.Children.Add(b);
-        }
-    }
-
     /// <summary>The texts in XAML change by themselves, here are those that are put together in the code.</summary>
     void Translate()
     {
-        if (HomePage.IsVisible) ShowHome();
-        if (ListsPage.IsVisible) LoadLists();
-        if (ResultPage.IsVisible && _result is not null) FillResult(_result);
+        static bool On(UIElement page) => page.Visibility == Visibility.Visible;
+        if (On(HomePage)) ShowHome();
+        if (On(ListsPage)) LoadLists();
+        if (On(AwardsPage)) AwardsPage.Load(_c.Store);
+        if (On(StatsPage)) StatsPage.Load(_c.Store);
+        if (On(SettingsPage)) SettingsPage.Load();
+        if (On(ResultPage) && _result is not null) FillResult(_result);
+        if (On(Tour)) Tour.Refresh();
         foreach (FrameworkElement b in IconChoice.Children) b.ToolTip = Loc.T("icon." + (string)b.Tag);
+    }
+
+    /// <summary>Another set of lists and flights: everything is read anew.</summary>
+    void OnDataReplaced()
+    {
+        _tab = null; _named = null;
+        _ready = false; RecallPlan(); _ready = true;
+        SubjectBox.SelectedItem = null; LoadSubjects();
+        SetScene(_c.Store.Points(), null);
+        SettingsPage.Load();
     }
 
     // ---- home ----
@@ -160,14 +173,18 @@ public partial class MainWindow : Window
 
     void Show(UIElement page)
     {
-        foreach (UIElement p in new UIElement[] { HomePage, ResultPage, ListsPage }) p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
-        _switching = true; NavLists.IsChecked = page == ListsPage; NavFlight.IsChecked = page != ListsPage; _switching = false;
+        foreach (var (p, tab) in Pages) p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
+        Hints.Visibility = HomePage.Visibility;
+        _switching = true; (Pages.First(x => x.Page == page).Tab ?? NavFlight).IsChecked = true; _switching = false;
     }
+
+    /// <summary>Every page and its button above. The result of a flight has none, it belongs to the flights.</summary>
+    (UIElement Page, RadioButton? Tab)[] Pages => [(HomePage, NavFlight), (ResultPage, null), (ListsPage, NavLists), (AwardsPage, NavAwards), (StatsPage, NavStats), (SettingsPage, NavSettings)];
 
     void ShowHome()
     {
         Show(HomePage);
-        Dock.Visibility = Nav.Visibility = Languages.Visibility = Goal.Visibility = Visibility.Visible;
+        Dock.Visibility = Nav.Visibility = Goal.Visibility = Visibility.Visible;
         double points = _c.Store.Points();
         var at = Route.At(points);
         WayTitle.Text = at.Next is null ? Loc.T("home.wayDone") : Loc.T("home.way", at.Next.To);
@@ -246,11 +263,19 @@ public partial class MainWindow : Window
     {
         if (!_ready || _switching) return;
         if (s == NavLists) { ShowLists(); return; }
+        LeaveLists();
+        if (s == NavAwards) { Show(AwardsPage); AwardsPage.Load(_c.Store); }
+        else if (s == NavStats) { Show(StatsPage); StatsPage.Open(_c.Store); }
+        else if (s == NavSettings) { Show(SettingsPage); SettingsPage.Load(); }
+        else { LoadSubjects(); ShowHome(); }
+    }
+
+    /// <summary>The list that was open in the editor is the one to fly with.</summary>
+    void LeaveLists()
+    {
+        if (ListsPage.Visibility != Visibility.Visible) return;
         Rename();
-        // The list that was open in the editor is the one to fly with
         if (Current is { } c) { SubjectBox.SelectedItem = null; _c.Store.SetSetting("subject", c.Id.ToString()); }
-        LoadSubjects();
-        ShowHome();
     }
 
     // ---- check before the start ----
@@ -304,7 +329,8 @@ public partial class MainWindow : Window
         SetFlyText();
     }
 
-    const string Tick = "M1,5h2v2h-2z M3,7h2v2h-2z M5,5h2v2h-2z M7,3h2v2h-2z M9,1h2v2h-2z", Alarm = "M4,0h3v7h-3z M4,8h3v3h-3z"; // the marks of the check, in whole pixels
+    // The marks of the check and of the cards, in whole pixels
+    internal const string Tick = "M1,5h2v2h-2z M3,7h2v2h-2z M5,5h2v2h-2z M7,3h2v2h-2z M9,1h2v2h-2z", Cross = "M1,1h2v2h-2z M3,3h2v2h-2z M5,5h2v2h-2z M7,7h2v2h-2z M9,9h2v2h-2z M9,1h2v2h-2z M7,3h2v2h-2z M3,7h2v2h-2z M1,9h2v2h-2z", Alarm = "M4,0h3v7h-3z M4,8h3v3h-3z";
     static string Apps(int n) => Loc.N("count.apps", n);
     static string Sites(int n) => Loc.N("count.sites", n);
     void SetFlyText() => FlyButton.Content = Loc.T(_extra.Exists(x => !x.Keep) ? "check.hideAndFly" : "check.fly");
@@ -326,9 +352,9 @@ public partial class MainWindow : Window
         RememberPlan();
         WayTitle.Text = Loc.T("home.lift");
         _c.Sounds.Play(Signal.Launch);
-        Dock.Visibility = Nav.Visibility = Languages.Visibility = Goal.Visibility = Visibility.Collapsed;
+        Dock.Visibility = Nav.Visibility = Goal.Visibility = Visibility.Collapsed;
         Space.Boost();
-        await Task.Delay(SystemParameters.ClientAreaAnimation ? 2300 : 300);
+        await Task.Delay(Motion.On ? 2300 : 300);
         _c.Start(subject, minutes, rounds);
         TakenOff?.Invoke();
     }
@@ -340,7 +366,7 @@ public partial class MainWindow : Window
         _result = r; _permits = [.. r.Permits];
         CloseCheck();
         Show(ResultPage);
-        Nav.Visibility = Languages.Visibility = Visibility.Visible;
+        Nav.Visibility = Visibility.Visible;
         FillResult(r);
         SetScene(r.After, null);
         Appear();
@@ -380,8 +406,12 @@ public partial class MainWindow : Window
         ResultLine.Text = r.Arrived ? Loc.T("result.arrivedLine", studied, Texts.Points(r.Gained)) : Loc.T("result.brokenLine", reason, studied, Texts.Points(r.Minutes), Texts.Points(r.Gained));
         string Km(double p) => Texts.Distance(Route.At(p).Km);
         ResultWay.Text = r.Arrived ? Loc.T("result.way", Km(r.Before), Km(r.After)) : Loc.T("result.fallback", Km(r.Before + r.Minutes), Km(r.After));
-        var passed = Route.Stops.Where(x => x.Points > r.Before && x.Points <= r.After).Select(x => x.Name).ToList();
-        ResultNote.Text = passed.Count > 0 ? Loc.T("result.stops", string.Join(Loc.T("common.sep"), passed)) : r.Arrived ? "" : Loc.T("result.past");
+        ResultNote.Text = r.Arrived ? "" : Loc.T(_c.Store.Awards().Exists(a => a.Code == "back") ? "result.past" : "result.comeback");
+        ResultNote.Visibility = r.Arrived ? Visibility.Collapsed : Visibility.Visible;
+        AwardsTitle.Visibility = r.Awards.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AwardChips.Children.Clear(); Met.Children.Clear();
+        foreach (string code in r.Awards) AwardChips.Children.Add(AwardsPage.Chip(code));
+        foreach (var m in Route.Meetings.Where(m => m.Points > r.Before && m.Points <= r.After)) Met.Children.Add(AwardsPage.Meet(m));
         ShowPermits();
     }
 
@@ -391,6 +421,7 @@ public partial class MainWindow : Window
     void OnPermitToStop(object s, RoutedEventArgs e) => Settle(s, r => _c.Store.AddRule(null, r));
     void OnPermitForget(object s, RoutedEventArgs e) => Settle(s, null);
     void OnAgain(object s, RoutedEventArgs e) { LoadSubjects(); ShowHome(); }
+    void OnToStats(object s, RoutedEventArgs e) => NavStats.IsChecked = true;
 
     public void OfferUnfinished(FlightData d, Action goOn, Action giveUp) =>
         Ask(Loc.T("unfinished.title"), Loc.T("unfinished.text", d.SubjectName, Texts.Duration((d.Planned - d.Studied).TotalMinutes)), Loc.T("unfinished.go"), Loc.T("unfinished.stop"), yes => { if (yes is not null) goOn(); else giveUp(); });
@@ -400,6 +431,7 @@ public partial class MainWindow : Window
     void Ask(string title, string text, string yes, string no, Action<string?> answer)
     {
         DialogTitle.Text = title; DialogText.Text = text; DialogYes.Content = yes; DialogNo.Content = no; _answer = answer;
+        DialogNo.Visibility = no.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         DialogShade.Visibility = Visibility.Visible;
         Dispatcher.BeginInvoke(DialogYes.Focus, DispatcherPriority.Input);
     }

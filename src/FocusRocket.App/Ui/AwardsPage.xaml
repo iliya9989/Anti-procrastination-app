@@ -1,0 +1,11 @@
+<UserControl x:Class="FocusRocket.App.Ui.AwardsPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:scene="clr-namespace:FocusRocket.App.Scene" xmlns:ui="clr-namespace:FocusRocket.App.Ui">
+  <Border Margin="28,16,28,28" Padding="22,18,10,18" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Edge}" BorderThickness="2" CornerRadius="18">
+    <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="0,0,12,0">
+      <DockPanel Margin="0,0,0,12"><TextBlock Text="{ui:T award.route}" Style="{StaticResource Head}" FontSize="34" /><TextBlock x:Name="NextText" Style="{StaticResource SoftText}" VerticalAlignment="Bottom" Margin="20,0,0,5" AutomationProperties.AutomationId="NextText" /></DockPanel>
+      <Border Background="{DynamicResource Space}" CornerRadius="10" Padding="0,0,0,10"><StackPanel><scene:RouteMapView x:Name="Map" Height="116" /><UniformGrid x:Name="Places" Rows="1" /></StackPanel></Border>
+      <TextBlock Text="{ui:T award.meetings}" FontSize="19" FontWeight="ExtraBold" Margin="0,18,0,8" />
+      <UniformGrid x:Name="Meetings" Rows="1" />
+      <TextBlock Text="{ui:T award.focus}" FontSize="19" FontWeight="ExtraBold" Margin="0,16,0,8" />
+      <UniformGrid x:Name="FocusCards" Rows="1" Margin="-6,0" />
+    </StackPanel></ScrollViewer></Border>
+</UserControl>
