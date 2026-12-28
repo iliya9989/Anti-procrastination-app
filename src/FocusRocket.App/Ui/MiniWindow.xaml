@@ -1,7 +1,7 @@
 <Window x:Class="FocusRocket.App.Ui.MiniWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:scene="clr-namespace:FocusRocket.App.Scene" xmlns:ui="clr-namespace:FocusRocket.App.Ui"
         Title="{ui:T mini.title}" Width="404" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent" Topmost="True" ShowActivated="False" ShowInTaskbar="False" Foreground="{StaticResource Light}"
         FontFamily="{StaticResource TextFont}" FontWeight="SemiBold" FontSize="16" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
-  <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource FieldEdge}" BorderThickness="2" CornerRadius="18" Padding="12" Cursor="SizeAll" MouseLeftButtonDown="OnGrab" MouseMove="OnDrag" MouseLeftButtonUp="OnDrop">
+  <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource FieldEdge}" BorderThickness="2" CornerRadius="18" Padding="12" Cursor="SizeAll" MouseLeftButtonDown="OnGrab" MouseMove="OnDrag" MouseLeftButtonUp="OnDrop">
     <DockPanel>
       <Border DockPanel.Dock="Left" Width="138" CornerRadius="10" ClipToBounds="True"><scene:StripView x:Name="Picture" /></Border>
       <StackPanel Margin="14,0,0,0">
@@ -9,7 +9,7 @@
           <TextBlock x:Name="Reserve" DockPanel.Dock="Right" FontSize="14" Foreground="{StaticResource Soft}" VerticalAlignment="Center" ToolTip="{ui:T mini.reserveTip}" AutomationProperties.AutomationId="Reserve" />
           <TextBlock x:Name="Time" FontFamily="{StaticResource NumberFont}" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale" FontSize="50" LineHeight="44" LineStackingStrategy="BlockLineHeight" AutomationProperties.AutomationId="Time" /></DockPanel>
         <TextBlock x:Name="Note" FontSize="14" Foreground="{StaticResource Soft}" TextWrapping="Wrap" AutomationProperties.AutomationId="Note" />
-        <Grid Height="6" Margin="0,6,0,9" Background="{StaticResource Field}"><Border x:Name="Done" HorizontalAlignment="Left" Background="{StaticResource Gold}" /><Grid x:Name="Marks" /></Grid>
+        <Grid Height="6" Margin="0,6,0,9" Background="{DynamicResource Field}"><Border x:Name="Done" HorizontalAlignment="Left" Background="{StaticResource Gold}" /><Grid x:Name="Marks" /></Grid>
         <StackPanel Orientation="Horizontal"><Button x:Name="PauseButton" Style="{StaticResource Quiet}" Margin="0,0,6,0" Click="OnPause" AutomationProperties.AutomationId="PauseButton" /><Button Style="{StaticResource Bare}" Content="{ui:T mini.stop}" Click="OnStop" AutomationProperties.AutomationId="StopButton" /></StackPanel>
       </StackPanel>
     </DockPanel>

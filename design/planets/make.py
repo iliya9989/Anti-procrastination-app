@@ -130,18 +130,37 @@ def saturn():
     return save("saturn", np.zeros((H, W), int), shift)
 
 
+def uranus():
+    shift = (ball(4, 61, 3) - .5) * .08 + .05 * np.cos(lat * rad * 5); shift[lat > 55] += .1  # almost even, with a bright cap over the pole
+    return save("uranus", np.zeros((H, W), int), shift)
+
+
+def neptune():
+    la = lat + (ball(5, 71) - .5) * 8; shift = .07 * np.cos(la * rad * 7) + (ball(9, 72, 4) - .5) * .12
+    shift[spot(10, -20, 15, 7) < 1] = -.24; white = np.minimum.reduce([spot(12, -29, 12, 1.8, 6), spot(60, -42, 10, 1.6), spot(-70, 27, 16, 1.6, -5), spot(-20, 8, 9, 1.3)]); shift[white < 1] = .3  # the Great Dark Spot and the white clouds around it
+    return save("neptune", np.zeros((H, W), int), shift)
+
+
+def pluto():
+    n, m = ball(5, 81), ball(13, 82, 4); edge = 1 + (n - .5) * .8; TAN, DARK, ICE = range(3)
+    mat = np.full((H, W), TAN); shift = (m - .5) * .3; dark = np.minimum.reduce([spot(105, -9, 50, 13), spot(-105, -12, 30, 9)]) < edge; mat[dark] = DARK; shift[dark] = (m[dark] - .5) * .3
+    heart = np.minimum.reduce([spot(176, 22, 15, 24, -12), spot(-160, 6, 19, 17, 25)]) < 1 + (n - .5) * .35; mat[heart] = ICE; shift[heart] = (m[heart] - .5) * .12  # the bright heart that everybody knows
+    return save("pluto", mat, shift)
+
+
 COLOURS = {  # only for the preview; the program has its own ramps
-    "earth": ["#2f86a8", "#4f8f55", "#a9ad5c", "#edb870", "#b3a592", "#fdf3e4"], "clouds": ["#1d1026", "#ffffff"], "moon": ["#d9b7a0"], "mars": ["#d9743f", "#7d3d33", "#fff3e6"], "jupiter": ["#f0d2a4", "#b9764f", "#d2563f"], "saturn": ["#e2bb7d"]}
+    "earth": ["#2f86a8", "#4f8f55", "#a9ad5c", "#edb870", "#b3a592", "#fdf3e4"], "clouds": ["#1d1026", "#ffffff"], "moon": ["#d9b7a0"], "mars": ["#d9743f", "#7d3d33", "#fff3e6"], "jupiter": ["#f0d2a4", "#b9764f", "#d2563f"], "saturn": ["#e2bb7d"], "uranus": ["#9fd6d6"], "neptune": ["#4a78d2"], "pluto": ["#c9a98a", "#6b3f38", "#f7f0e6"]}
 
 
 def preview(maps, path):
     rows = []
     for name, (mat, shift) in maps.items():
         c = np.array([[int(h[i:i + 2], 16) for i in (1, 3, 5)] for h in COLOURS[name]], float)[mat] * (1 + shift[..., None] * 1.3); rows.append(np.clip(c, 0, 255).astype(np.uint8))
+    if len(rows) % 2: rows.append(np.zeros_like(rows[0]))
     a = np.vstack([np.hstack(rows[i:i + 2]) for i in range(0, len(rows), 2)]); Image.fromarray(a).save(path)
 
 
 if __name__ == "__main__":
-    maps = {f.__name__: f() for f in (earth, clouds, moon, mars, jupiter, saturn)}
+    maps = {f.__name__: f() for f in (earth, clouds, moon, mars, jupiter, saturn, uranus, neptune, pluto)}
     for f in sorted(OUT.glob("*.map")): print(f.name, f.stat().st_size)
     if len(sys.argv) > 1: preview(maps, sys.argv[1])

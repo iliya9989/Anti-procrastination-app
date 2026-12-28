@@ -8,6 +8,14 @@ public sealed record RouteStop(int Points, double Km, string Key)
     public string Of => Loc.T($"route.{Key}.of");
 }
 
+/// <summary>Something small between two stops: a comet, a satellite of a planet. The texts are in the language files as meet.key and fact.key.</summary>
+public sealed record Meeting(int Points, string Key)
+{
+    public double Km => Route.At(Points).Km;
+    public string Name => Loc.T("meet." + Key);
+    public string Fact => Loc.T("fact." + Key);
+}
+
 /// <summary>Where the rocket is for a given number of points.</summary>
 public sealed record RoutePlace(int Index, RouteStop Last, RouteStop? Next, double Km, double PointsLeft);
 
@@ -29,6 +37,13 @@ public static class Route
         new(8400, 5.8e9, "pluto"),
         new(11550, 18e9, "border"),
         new(18900, 4.2 * 9.4607e12, "proxima"),
+    ];
+
+    /// <summary>Up to Saturn there is something new at least every second day of study.</summary>
+    public static readonly IReadOnlyList<Meeting> Meetings =
+    [
+        new(74, "satellites"), new(219, "webb"), new(420, "comet"), new(630, "flare"), new(845, "phobos"), new(1050, "meteors"), new(1291, "ceres"),
+        new(1680, "counter"), new(2040, "trojans"), new(2110, "galilean"), new(2400, "ice"), new(2730, "leonids"), new(3140, "titan"),
     ];
 
     public static RoutePlace At(double points)

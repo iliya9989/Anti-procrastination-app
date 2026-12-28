@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using FocusRocket.App.Data;
 using FocusRocket.App.Platform;
+using FocusRocket.App.Scene;
 using FocusRocket.Core;
 
 namespace FocusRocket.Tests;
@@ -25,12 +26,24 @@ public class LookTests
     /// <summary>Pictures of the scenes without any window.</summary>
     [Fact] public void Scenes()
     {
-        foreach (var (name, w, h, leg, t, pos) in new[] { ("earth", 304, 193, 0, 3.0, .12), ("earth-america", 304, 193, 0, 170.0, .5), ("earth-asia", 304, 193, 0, 560.0, .85), ("moon-mars", 304, 193, 1, 3.0, .3), ("moon-mars-later", 304, 193, 1, 300.0, .8), ("earth-wide", 860, 348, 0, 3.0, .3) })
+        foreach (var (name, w, h, leg, t, points) in new[] { ("earth", 304, 193, 0, 3.0, 40.0), ("earth-america", 304, 193, 0, 170.0, 153), ("moon-mars", 304, 193, 1, 3.0, 450), ("mars-belt", 304, 193, 2, 3.0, 1000), ("belt-jupiter", 304, 193, 3, 3.0, 1500), ("jupiter-saturn", 304, 193, 4, 3.0, 2600), ("jupiter-later", 304, 193, 4, 60.0, 2300), ("saturn-star", 304, 193, 5, 3.0, 7000), ("earth-wide", 860, 348, 0, 3.0, 90) })
         {
-            var p = new FocusRocket.App.Scene.Panorama(w, h, leg); var c = p.Draw(t, pos, pos + .2, 0); int k = w > 400 ? 3 : 4;
-            using var b = new System.Drawing.Bitmap(w * k, h * k); for (int y = 0; y < h * k; y++) for (int x = 0; x < w * k; x++) b.SetPixel(x, y, System.Drawing.Color.FromArgb((int)c.Data[y / k * w + x / k]));
-            b.Save(Path.Combine(AppDriver.Shots, "scene-" + name + ".png"));
+            Assert.Equal(leg, Legs.At(points).Leg); var p = new Panorama(w, h, leg); Save(p.Draw(t, Legs.At(points).Position, Legs.Ghost(leg, points + 50), 0, Legs.Marks(leg, points)), w > 400 ? 3 : 4, "scene-" + name);
         }
+    }
+
+    /// <summary>All pictures of the checkpoints, open ones and a closed one.</summary>
+    [Fact] public void Checkpoints()
+    {
+        var all = Route.Stops.Select(s => s.Key).Concat(Route.Meetings.Select(m => m.Key)).Append(null).ToList(); var c = new Canvas(9 * 18, 3 * 18 + 2); Array.Fill(c.Data, Pixels.Rgb("#130a19"));
+        for (int i = 0; i < all.Count; i++) Signs.Draw(c, i % 9 * 18 + 9, i / 9 * 18 + 10, all[i], Pixels.Rgb("#ffd27a"), Pixels.Rgb("#1d1026")); Save(c, 7, "checkpoints");
+    }
+
+    static void Save(Canvas c, int k, string name)
+    {
+        var big = new int[c.Width * k * c.Height * k]; for (int y = 0; y < c.Height * k; y++) for (int x = 0; x < c.Width * k; x++) big[y * c.Width * k + x] = (int)(c.Data[y / k * c.Width + x / k] | 0xFF000000);
+        using var b = new System.Drawing.Bitmap(c.Width * k, c.Height * k); var d = b.LockBits(new(0, 0, b.Width, b.Height), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb); System.Runtime.InteropServices.Marshal.Copy(big, 0, d.Scan0, big.Length); b.UnlockBits(d);
+        b.Save(Path.Combine(AppDriver.Shots, name + ".png"));
     }
 
     static void Fill(Store s)
@@ -51,6 +64,13 @@ public class LookTests
 
     [Fact] public void Russian_screens() => Walk("ru");
     [Fact] public void English_screens() => Walk("en");
+
+    /// <summary>The main window on every leg of the route: the scene, the colours of the window and the checkpoints.</summary>
+    [Theory] [InlineData(40)] [InlineData(153)] [InlineData(450)] [InlineData(1000)] [InlineData(1500)] [InlineData(2600)] [InlineData(7000)] public void Home_on_the_way(double points)
+    {
+        Native.SetThreadDpiAwarenessContext(-4); using var a = new AppDriver(1, s => { Fill(s); s.Finish(new FlightData { Planned = TimeSpan.FromMinutes(points), Studied = TimeSpan.FromMinutes(points), State = FlightState.Arrived, StartedAt = DateTimeOffset.Now.AddDays(-1) }, points); });
+        a.Text("WayTitle", 20); Thread.Sleep(2200); AppDriver.Shot("Focus Rocket", $"way-{points}");
+    }
 
     /// <summary>Tries the upgrade on a copy of real data: FOCUS_ROCKET_DB=folder. The original is only read, and only numbers are written down.</summary>
     [Fact] public void Upgrade_of_a_copy()

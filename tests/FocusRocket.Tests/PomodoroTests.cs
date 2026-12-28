@@ -59,7 +59,7 @@ public class PomodoroTests
 
     [Fact] public void A_saved_rest_goes_on_from_the_same_place()
     {
-        var (f, _) = New(3); Run(f, 27 + Half); var g = new Flight(JsonSerializer.Deserialize<FlightData>(JsonSerializer.Serialize(f.Data))!) { AsksIfHere = false }; Assert.Equal((FlightState.Resting, 1, 3.0), (g.Data.State, g.Round, g.Data.PauseLeft.TotalMinutes)); Run(g, 3); g = new Flight(JsonSerializer.Deserialize<FlightData>(JsonSerializer.Serialize(g.Data))!); Assert.Equal((FlightState.Returning, 2), (g.Data.State, g.Round)); Run(g, Half); Assert.Equal(1, g.Data.PausesLeft); Run(g, 25 + Half); Assert.Equal((FlightState.Resting, 2), (g.Data.State, g.Round));
+        var (f, _) = New(3); Run(f, 27 + Half); var g = new Flight(JsonSerializer.Deserialize<FlightData>(JsonSerializer.Serialize(f.Data))!) { AsksIfHere = false }; Assert.Equal((FlightState.Resting, 1, 3.0), (g.Data.State, g.Round, g.Data.PauseLeft.TotalMinutes)); Run(g, 3); g = new Flight(JsonSerializer.Deserialize<FlightData>(JsonSerializer.Serialize(g.Data))!) { AsksIfHere = false }; Assert.Equal((FlightState.Returning, 2), (g.Data.State, g.Round)); Run(g, Half); Assert.Equal(1, g.Data.PausesLeft); Run(g, 25 + Half); Assert.Equal((FlightState.Resting, 2), (g.Data.State, g.Round));
     }
 
     [Fact] public void A_flight_saved_by_the_first_release_is_one_round() { var d = JsonSerializer.Deserialize<FlightData>("""{"SubjectId":1,"Planned":"00:50:00","Studied":"00:10:00","State":0,"PausesLeft":1,"PermitsLeft":3,"ReserveLeft":"00:01:00"}""")!; var f = new Flight(d) { AsksIfHere = false }; Assert.Equal((1, 1, 40.0), (d.Rounds, f.Round, f.RoundLeft.TotalMinutes)); Run(f, 40); Assert.Equal(FlightState.Arrived, d.State); }

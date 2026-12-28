@@ -174,10 +174,12 @@ public static class Icons
 
     static readonly Dictionary<string, Sprite> Ready = [];
 
+    static Sprite Planet(string name) { var c = new Canvas(Size, Size); Bodies.Small(name, name == "saturn" ? 4 : 7)!(c, Size / 2, Size / 2, 0); return new(Size, Size, c.Data); }
+
     /// <summary>An unknown name shows the rocket: the file with the lists may come from a newer version.</summary>
     public static Sprite Get(string name)
     {
         if (!Names.Contains(name) && name != Bin) name = Names[0];
-        lock (Ready) return Ready.TryGetValue(name, out var s) ? s : Ready[name] = Drawn.TryGetValue(name, out var rows) ? FromRows(rows, Palette) : Panorama.Small(name);
+        lock (Ready) return Ready.TryGetValue(name, out var s) ? s : Ready[name] = Drawn.TryGetValue(name, out var rows) ? FromRows(rows, Palette) : Planet(name);
     }
 }

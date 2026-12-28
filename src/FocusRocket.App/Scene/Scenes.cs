@@ -64,105 +64,79 @@ static class Art
     }
 }
 
+/// <summary>The colours of one leg of the route: the sky, the glow around the planet that is left behind, the stars and the smoke.</summary>
+sealed record Look(string Sky, string Haze, string Stars, string Puff)
+{
+    public static readonly Look[] Legs =
+    [
+        new("#130a19 #1d1026 #2a1735 #3d2145 #573054", "#3b3a52 #3f6a70 #5fa79e", "#573054 #96607a #e2b3a0 #fff3df", "#3d2145 #6d4060 #a86a78 #dba08f"), // plum: from the Earth
+        new("#150809 #230f0f #371a18 #532920 #74402d", "#4a2f3a #6d5160 #958291", "#6a3b30 #a86d55 #ecbf97 #fff3df", "#4a2620 #7d4334 #b87657 #e6b184"), // rust: to Mars
+        new("#0f0c08 #1b150e #2b2214 #45371d #64502a", "#4a3022 #7d4f33 #b9774a", "#5e4c2a #967a42 #dcc083 #fff3df", "#3a2d18 #665230 #a5875a #e0c58c"), // bronze: to the belt
+        new("#060d14 #0b1822 #132836 #1f3f54 #2f5c76", "#1f3f54 #2f5c76 #4f8aa0", "#2f5468 #5f8ea2 #a9cfd6 #fff3df", "#17303f #34586c #6f99a8 #b3d3d6"), // cold blue: to Jupiter
+        new("#07110e #0d1d18 #163029 #244b3e #366a57", "#5c4736 #977754 #d6b383", "#33604f #659380 #b4d6c2 #fff3df", "#1b3a30 #3b6654 #7ba28c #bddbc6"), // green: to Saturn
+        new("#080716 #100e24 #1a1838 #2a2757 #403c7d", "#57483c #967a55 #d8b67c", "#433f7c #7672b4 #bdb9e6 #fff3df", "#1f1c42 #423e78 #7f7abb #bfbbe8"), // night blue: behind Saturn
+    ];
+}
+
 /// <summary>The wide picture of the main window for one leg of the route: the planet left behind, the goal ahead, the rocket between them.</summary>
 public sealed class Panorama
 {
-    sealed record Look(string Sky, string Haze, string Stars, string Puff);
-    static readonly Look[] Looks =
-    [
-        new("#130a19 #1d1026 #2a1735 #3d2145 #573054", "#3b3a52 #3f6a70 #5fa79e", "#573054 #96607a #e2b3a0 #fff3df", "#3d2145 #6d4060 #a86a78 #dba08f"),
-        new("#150809 #230f0f #371a18 #532920 #74402d", "#4a2f3a #6d5160 #958291", "#6a3b30 #a86d55 #ecbf97 #fff3df", "#4a2620 #7d4334 #b87657 #e6b184"),
-    ];
-
-    static readonly Lazy<Surface> EarthMap = new(() => new("earth")), CloudMap = new(() => new("clouds")), MoonMap = new(() => new("moon")), MarsMap = new(() => new("mars")), JupiterMap = new(() => new("jupiter")), SaturnMap = new(() => new("saturn"));
-
-    // Colours of the real planets under the evening light of the mockup: from the night side to the lit one
-    static readonly uint[][] EarthColours =
-    [
-        Ramp("#15152e #1a2f52 #21588a #2f86b0 #6cc3d4"), Ramp("#1e1a30 #243f42 #2f6b4c #559a57 #a3cf73"), Ramp("#2a1d32 #4a4640 #7f7c46 #b6ae58 #ead981"),
-        Ramp("#2a1730 #704441 #bd8150 #e9b46e #ffe3a8"), Ramp("#2a1f36 #57485a #8d7a78 #c2ae9b #efe2cb"), Ramp("#3b2246 #8f7390 #dcc6c4 #f8eee6 #ffffff"),
-    ];
-    static readonly uint[] CloudColours = Ramp("#3b2246 #8a6f8c #d8c3c4 #f6ebe2 #ffffff"), MoonColours = Ramp("#2c1d3a #594660 #8d7a86 #bfaea9 #e6d9c8 #fffaf0"),
-        SaturnColours = Ramp("#3d2145 #8d5a55 #cf9a62 #efca86 #fff0c4");
-    static readonly uint[][] MarsColours = [Ramp("#33141f #742f29 #b8512f #e08048 #f9ba7c"), Ramp("#240f1c #4d2226 #7a372c #a8573a #cf8154"), Ramp("#6d3f44 #b9908a #f0dccb #ffffff")],
-        JupiterColours = [Ramp("#3d2330 #8a6257 #cfa67d #f3dcb2 #fffaea"), Ramp("#331a28 #6e3a37 #a4603f #cf8c58 #eeb983"), Ramp("#3a1420 #8a2f2c #c94c34 #ea7648 #ffa873")];
-
-    static readonly uint Gold = Rgb("#ffd27a"), Cream = Rgb("#fbe3c8"), White = Rgb("#ffffff"), Peach = Rgb("#ffb08a"), RingBright = Rgb("#f7d9a0"), RingInner = Rgb("#a8745f"), RingOuter = Rgb("#c99a70");
+    static readonly uint Gold = Rgb("#ffd27a"), Cream = Rgb("#fbe3c8"), White = Rgb("#ffffff"), Peach = Rgb("#ffb08a");
     static readonly (int, int)[] Diamond = [(0, -3), (1, -2), (2, -1), (3, 0), (2, 1), (1, 2), (0, 3), (-1, 2), (-2, 1), (-3, 0), (-2, -1), (-1, -2)];
+    static readonly int[] Glow = [9, 4, 5, 0, 8, 5];
 
-    readonly int _w, _h, _leg, _ex, _ey, _tr, _tx, _ty, _sx, _sy;
-    readonly uint[] _stars, _puff;
+    readonly int _w, _h, _ex, _ey, _tr, _tx, _ty;
+    readonly uint[] _sky, _stars, _puff;
     readonly Star[] _list;
-    readonly Planet _home, _goal, _far, _dot;
+    readonly Body _home, _goal, _far, _dot;
     readonly Canvas _back, _b;
     readonly (double, double) _from, _control, _to;
     double _drift, _last;
 
-    /// <param name="leg">0: from the Earth to the Moon, 1: from the Moon on.</param>
+    /// <param name="leg">See <see cref="Legs"/>: 0 is from the Earth to the Moon.</param>
     public Panorama(int w, int h, int leg)
     {
-        (_w, _h, _leg) = (w, h, leg);
-        var look = Looks[leg];
-        var sky = Ramp(look.Sky);
-        _stars = Ramp(look.Stars); _puff = Ramp(look.Puff);
+        (_w, _h) = (w, h);
+        var look = Look.Legs[leg];
+        _sky = Ramp(look.Sky); _stars = Ramp(look.Stars); _puff = Ramp(look.Puff);
         _list = Stars(Round(w * h / 260.0), w, h, 3 + leg);
         int R = Round(h * .4);
-        _ex = Round(w * .1); _ey = Round(h * .74); _tr = Round(h * .15); _tx = Round(w * .815); _ty = Round(h * .3); _sx = Round(w * .6); _sy = Round(h * .53);
-        _home = leg == 1 ? new(R, Art.Light, MoonMap.Value, [MoonColours], tilt: .12, dither: .8, gain: .96)
-            : new(R, Art.Light, EarthMap.Value, EarthColours, CloudMap.Value, CloudColours, .41, -.34, .8, .97);
-        _goal = leg == 1 ? new(_tr, Art.Light, MarsMap.Value, MarsColours, tilt: .44, dither: .8, gain: .96) : new(_tr, Art.Light, MoonMap.Value, [MoonColours], dither: .8, gain: .98);
-        _far = leg == 1 ? new(10, Art.Light, JupiterMap.Value, JupiterColours, tilt: .06, dither: .5, gain: 1.08) : new(7, Art.Light, SaturnMap.Value, [SaturnColours], tilt: .18, pitch: -.3, dither: .5, gain: 1.08);
-        _dot = leg == 1 ? new(3, Art.Light, SaturnMap.Value, [SaturnColours], dither: .5, gain: 1.08) : new(4, Art.Light, MarsMap.Value, MarsColours, dither: .5, gain: 1.08);
+        _ex = Round(w * .1); _ey = Round(h * .74); _tr = Round(h * .15); _tx = Round(w * .815); _ty = Round(h * .3);
+        _home = Bodies.Home(leg, R); _goal = Bodies.Goal(leg, _tr); _far = Bodies.Far(leg); _dot = Bodies.Dot(leg);
         _back = new(w, h); _b = new(w, h);
         Parallel.For(0, h, y =>
         {
             for (int x = 0; x < w; x++)
             {
                 double band = 1 - Math.Abs((double)y / h - .62 + ((double)x / w - .5) * .55) * 2.1, n = Clouds(x * .022 + leg * 9, y * .035, 2.2, 5);
-                _back.Data[y * w + x] = Pick(sky, Math.Clamp(band, 0, 1) * n * 1.35 + (n - .5) * .25, x, y, .95);
+                _back.Data[y * w + x] = Pick(_sky, Math.Clamp(band, 0, 1) * n * 1.35 + (n - .5) * .25, x, y, .95);
             }
         });
-        Halo(_back, _ex, _ey, R, leg == 1 ? 4 : 9, Art.Light, Ramp(look.Haze));
-        _from = (_ex + R * .62, _ey - R * .9); _control = (w * .47, h * .24); _to = (_tx - _tr * 1.15, _ty + _tr * .1);
+        if (leg == 2) Bodies.Belt(_back, _tx, _ty, -.42, w); else if (leg == 3) Bodies.Belt(_back, _ex, _ey - R * .5, .16, w);
+        if (Glow[leg] > 0) Halo(_back, _ex, _ey, leg == 5 ? R * 7 / 10 : R, Glow[leg], Art.Light, Ramp(look.Haze));
+        (_from, _control, _to) = Path(w, h, leg);
     }
 
-    /// <summary>The same planets as icons.</summary>
-    internal static Sprite Small(string name)
+    static ((double, double) From, (double, double) Control, (double, double) To) Path(int w, int h, int leg)
     {
-        var c = new Canvas(Icons.Size, Icons.Size);
-        if (name == "earth") new Planet(7, [.3, -.35, .9], EarthMap.Value, EarthColours, tilt: .3, pitch: -.3, dither: .3, gain: .92).Draw(c, 8, 8, 8);
-        else if (name == "moon") new Planet(7, [.8, -.45, .12], MoonMap.Value, [MoonColours], dither: .3, gain: 1.25).Draw(c, 8, 8, 30);
-        else { Rings(c, 8, 8, 3.6, false); new Planet(4, Art.Light, SaturnMap.Value, [SaturnColours], tilt: .18, pitch: -.3, dither: .3, gain: 1.15).Draw(c, 8, 8); Rings(c, 8, 8, 3.6, true); }
-        return new(c.Width, c.Height, c.Data);
+        int R = Round(h * .4), tr = Round(h * .15), reach = leg == 4 ? tr * 13 / 10 : leg == 5 ? tr * 6 / 10 : tr; // the rings need more room and the star less
+        return ((Round(w * .1) + R * .62, Round(h * .74) - R * .9), (w * .47, h * .24), (Round(w * .815) - reach * 1.15, Round(h * .3) + tr * .1));
     }
 
-    /// <summary>The rings of Saturn: the wide bright one, the dark Cassini gap and the outer one. One half goes behind the planet, the other in front.</summary>
-    static void Rings(Canvas b, int X, int Y, double R, bool front)
-    {
-        for (int y = (int)(-R * 1.1); y <= R * 1.1; y++) for (int x = (int)(-R * 2.4); x <= R * 2.4; x++)
-        {
-            double u = x * .985 - y * .174, v = (x * .174 + y * .985) / .32, q = Math.Sqrt(u * u + v * v) / R; // tilted and seen from the side
-            if (v > 0 != front || q is < 1.32 or > 2.3 || R > 9 && q is > 1.95 and < 2.06) continue; // the gap needs some room
-            b.Set(X + x, Y + y, q > 2 ? RingOuter : q < 1.6 ? RingInner : RingBright);
-        }
-    }
+    /// <summary>A place on the path of the rocket, in pixels of the picture.</summary>
+    public static (double X, double Y) On(int w, int h, int leg, double position) { var (from, control, to) = Path(w, h, leg); return Curve(from, control, to, position); }
 
     /// <param name="pos">Where the rocket is on this leg, from 0 to 1.</param>
     /// <param name="ghost">Where it will be after the planned flight; 1 lights up the goal.</param>
     /// <param name="boost">From 0 to 1: the take-off burst.</param>
-    public Canvas Draw(double t, double pos, double ghost, double boost)
+    public Canvas Draw(double t, double pos, double ghost, double boost, IReadOnlyList<Mark>? marks = null)
     {
         var b = _b;
         double dt = Math.Min(.2, Math.Max(0, t - _last)); _last = t; _drift -= dt * (1.4 + boost * 90);
         b.CopyFrom(_back);
         DrawStars(b, _list, t, _stars, _drift, 0, boost * 8);
-        if (_leg == 0) Rings(b, _sx, _sy, 7, false);
-        _far.Draw(b, _sx, _sy, -45 - t * 2);
-        if (_leg == 0) Rings(b, _sx, _sy, 7, true);
-        int dx = Round(_w * .955), dy = Round(_h * .155);
-        if (_leg == 1) Rings(b, dx, dy, 3, false);
-        _dot.Draw(b, dx, dy, -70 - t);
-        if (_leg == 1) Rings(b, dx, dy, 3, true);
+        _far(b, Round(_w * .6), Round(_h * .53), t);
+        _dot(b, Round(_w * .955), Round(_h * .155), t);
 
         double k = t % 14; // a comet now and then
         if (k < 2.4)
@@ -179,12 +153,13 @@ public sealed class Panorama
             if (p.X > P.X - 32 && p.X < P.X + 16) continue;
             b.Set(p.X, p.Y, q < pos ? Gold : q <= ghost ? Cream : _stars[1]);
         }
-        // The Earth starts with Europe and Africa, Mars with its canyon and volcanoes, the Moon is turned to us as in the sky
-        if (_leg == 1) _home.Draw(b, _ex, _ey, -10 - t * .2); else _home.Draw(b, _ex, _ey, 2 - t * .5, 174 - t * .7);
-        _goal.Draw(b, _tx, _ty, _leg == 1 ? -75 - t * .4 : 0);
-        if (ghost > pos + .02 && ghost < .99)
+        _home(b, _ex, _ey, t);
+        _goal(b, _tx, _ty, t);
+        var g = Curve(_from, _control, _to, ghost);
+        bool taken = marks?.Any(m => Curve(_from, _control, _to, m.Position) is var p && Math.Abs(p.X - g.X) < Signs.Radius + 4) == true; // the sign of the planned place would hide the question mark
+        if (ghost > pos + .02 && ghost < .99 && !taken)
         {
-            var g = Curve(_from, _control, _to, ghost); int gx = Round(g.X), gy = Round(g.Y); uint z = Math.Sin(t * 4) > 0 ? White : Peach;
+            int gx = Round(g.X), gy = Round(g.Y); uint z = Math.Sin(t * 4) > 0 ? White : Peach;
             foreach (var (x, y) in Diamond) b.Set(gx + x, gy + y, z);
         }
         if (ghost >= .99) for (double a = 0; a < 6.283; a += .07) if ((int)Math.Floor(a * 5 + t * 3) % 3 != 0) b.Set(_tx + Math.Cos(a) * (_tr + 4), _ty + Math.Sin(a) * (_tr + 4), Gold);
@@ -196,6 +171,13 @@ public sealed class Panorama
             var q = Curve(_from, _control, _to, Math.Max(0, pos - .06 - a * .3));
             return (Math.Min(q.X, px - 22) - 8 - boost * a * 26, q.Y);
         }, _puff);
+        // The next closed checkpoint and those the planned flight will open shine a little
+        var next = marks?.FirstOrDefault(m => !m.Open);
+        foreach (var m in marks ?? [])
+        {
+            var p = Curve(_from, _control, _to, m.Position);
+            Signs.Draw(b, Round(p.X), Round(p.Y), m.Open ? m.Key : null, m.Open ? Gold : m == next || m.Position <= ghost ? Cream : _stars[1], _sky[1]);
+        }
         Flame(b, px - 15, py, -1, 0, 11 + boost * 14, 2.8 + boost, t, Art.Fire);
         Put(b, Art.Rocket, px - 14, py - 9);
         return b;
@@ -203,10 +185,12 @@ public sealed class Panorama
 }
 
 /// <summary>The narrow picture of the mini window and of the warning.</summary>
-public sealed class Strip(int w, int h)
+public sealed class Strip(int w, int h, int leg = 0)
 {
-    static readonly uint[] StarRamp = Ramp("#573054 #96607a #e2b3a0 #fff3df"), Soft = Ramp("#3d2145 #6d4060 #a86a78 #dba08f"), Grey = Ramp("#2a1735 #4a3350 #76586c #a08088");
-    static readonly uint Dark = Rgb("#130a19"), Hot = Rgb("#3a1220");
+    static readonly uint[] Grey = Ramp("#2a1735 #4a3350 #76586c #a08088");
+    static readonly uint Hot = Rgb("#3a1220");
+    readonly uint[] _stars = Ramp(Look.Legs[leg].Stars), _soft = Ramp(Look.Legs[leg].Puff);
+    readonly uint _dark = Ramp(Look.Legs[leg].Sky)[0];
     readonly Star[] _list = Stars(Round(w * h / 34.0), w, h, 4);
     readonly Canvas _b = new(w, h);
     double _drift, _last;
@@ -215,11 +199,11 @@ public sealed class Strip(int w, int h)
     {
         var b = _b; bool bad = mood == StripMood.Trouble;
         double dt = Math.Min(.2, Math.Max(0, t - _last)); _last = t; _drift -= dt * (mood == StripMood.Fly ? 20 : bad ? 7 : 2);
-        Array.Fill(b.Data, Dark);
+        Array.Fill(b.Data, _dark);
         if (bad) for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (Dither(x, y) < .3 + .22 * Math.Sin(t * 5)) b.Data[y * w + x] = Hot;
-        DrawStars(b, _list, t, StarRamp, _drift, 0);
+        DrawStars(b, _list, t, _stars, _drift, 0);
         int px = Round(w / 2.0 + 3 + (bad ? (int)Math.Floor(t * 12) % 2 : 0)), py = Round(h / 2.0 + (bad ? (int)Math.Floor(t * 9) % 2 : Math.Sin(t * 1.5)));
-        if (mood != StripMood.Pause) Art.Smoke(b, t * (bad ? 1.4 : 1), a => (px - 21 - a * w * (bad ? .28 : .2), py - (bad ? a * 9 : 0)), bad ? Grey : Soft, bad ? 9 : 6, bad ? .95 : .6);
+        if (mood != StripMood.Pause) Art.Smoke(b, t * (bad ? 1.4 : 1), a => (px - 21 - a * w * (bad ? .28 : .2), py - (bad ? a * 9 : 0)), bad ? Grey : _soft, bad ? 9 : 6, bad ? .95 : .6);
         double length = mood == StripMood.Fly ? 9 : mood == StripMood.Pause ? 3 : (int)Math.Floor(t * 7) % 3 != 0 ? 0 : 5;
         if (length > 0) Flame(b, px - 15, py, -1, 0, length, mood == StripMood.Pause ? 1.4 : 2.6, t, Art.Fire);
         Put(b, Art.Rocket, px - 14, py - 9);

@@ -8,7 +8,9 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using FocusRocket.App.Data;
 using FocusRocket.App.Platform;
+using FocusRocket.App.Scene;
 using FocusRocket.Core;
+using Canvas = System.Windows.Controls.Canvas;
 using Translation = FocusRocket.Core.Language; // a window has its own property Language
 
 namespace FocusRocket.App.Ui;
@@ -58,15 +60,16 @@ public partial class MainWindow : Window
         SourceInitialized += (_, _) =>
         {
             IntPtr h = new WindowInteropHelper(this).Handle;
-            int on = 1, colour = 0x00190A13; // a dark title in the colour of the space
-            Native.DwmSetInt(h, 20, ref on, 4); Native.DwmSetInt(h, 35, ref colour, 4);
+            int on = 1; // a dark title
+            Native.DwmSetInt(h, 20, ref on, 4);
+            PaintTitle();
             if (Native.Place(_c.Store.Setting("main")) is { } p) Native.SetWindowPos(h, 0, p.X, p.Y, 0, 0, 0x1 | 0x4 | 0x10);
             Fit();
         };
         Closing += (_, _) => { Rename(); RememberPlace(); };
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnScreens;
         Closed += (_, _) => Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnScreens;
-        HomePage.SizeChanged += (_, _) => PlaceGoal();
+        HomePage.SizeChanged += (_, _) => { PlaceGoal(); PlaceHints(); };
         _checking.Tick += (_, _) => RefreshCheck();
         BuildLanguages();
         BuildIcons();
@@ -173,16 +176,41 @@ public partial class MainWindow : Window
         RefreshPlan();
     }
 
-    /// <summary>Two scenes are drawn so far; beyond Mars the rocket waits beside it until release 0.3 brings the rest.</summary>
-    static (int Leg, double Position) SceneAt(double p) => p < 60 ? (0, p / 60 * .12) : p < 210 ? (0, .12 + (p - 60) / 150 * .88) : (1, Math.Min(.97, (p - 210) / 630));
-
     void SetScene(double points, double? planned)
     {
-        var (leg, position) = SceneAt(points);
-        Space.Leg = leg; Space.Position = position;
-        if (planned is not { } after) Space.Ghost = position;
-        else { var (thenLeg, then) = SceneAt(after); Space.Ghost = thenLeg != leg || leg == 1 && points < 840 && after >= 840 ? 1 : then; }
-        GoalName.Text = Loc.T(leg == 0 ? "route.moon.name" : "route.mars.name"); GoalKm.Text = Loc.T(leg == 0 ? "home.moonKm" : "home.marsKm");
+        var (leg, position) = Legs.At(points);
+        var goal = Legs.Goal(leg);
+        Skin.Use(leg);
+        PaintTitle();
+        Space.Leg = leg; Space.Position = position; Space.Ghost = planned is { } after ? Legs.Ghost(leg, after) : position; Space.Marks = Legs.Marks(leg, points);
+        GoalName.Text = goal.Name; GoalKm.Text = goal.Key == "moon" ? Loc.T("home.moonKm") : Texts.Round(goal.Km);
+        PlaceHints();
+    }
+
+    /// <summary>The title of the window has the colour of the space under it.</summary>
+    void PaintTitle()
+    {
+        if (new WindowInteropHelper(this).Handle is not (var h and not 0)) return;
+        var c = ((SolidColorBrush)FindResource("Space")).Color;
+        int colour = c.B << 16 | c.G << 8 | c.R;
+        Native.DwmSetInt(h, 35, ref colour, 4);
+    }
+
+    /// <summary>The circles are a part of the picture, so over each of them stands something the mouse can feel.</summary>
+    void PlaceHints()
+    {
+        const double size = Signs.Radius * 8 + 4;
+        Hints.Children.Clear();
+        double points = _c.Store.Points();
+        foreach (var m in Space.Marks)
+        {
+            string text = m.Open ? Loc.T("home.open", m.Name, Texts.Round(Route.At(m.Points).Km)) : Loc.T("home.closed", Texts.Duration(m.Points - points));
+            var hint = new Border { Width = size, Height = size, CornerRadius = new(size / 2), Background = Brushes.Transparent, ToolTip = text, Tag = m };
+            ToolTipService.SetInitialShowDelay(hint, 150);
+            var at = Space.PointOf(m.Position);
+            Canvas.SetLeft(hint, at.X - size / 2); Canvas.SetTop(hint, at.Y - size / 2);
+            Hints.Children.Add(hint);
+        }
     }
 
     void PlaceGoal() { Canvas.SetLeft(Goal, HomePage.ActualWidth * .815 - 80); Canvas.SetTop(Goal, Math.Max(0, ActualHeight * .47 - 66)); }

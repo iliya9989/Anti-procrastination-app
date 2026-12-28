@@ -53,6 +53,7 @@ public sealed class PanoramaView : SceneView
     protected override int PixelSize => 4;
     public double Position { get; set; } = .5;
     public double Ghost { get; set; } = .5;
+    public IReadOnlyList<Mark> Marks { get; set; } = [];
     public int Leg { get => _leg; set { if (_leg != value) { _leg = value; Resized(Columns, Rows); } } }
 
     public void Boost() => _boostFrom = _clock.Elapsed.TotalSeconds;
@@ -82,8 +83,11 @@ public sealed class PanoramaView : SceneView
     protected override Canvas? Draw(double t)
     {
         double g = _clock.Elapsed.TotalSeconds - _boostFrom, boost = g < .35 ? g / .35 : g < 1.9 ? 1 : g < 2.7 ? (2.7 - g) / .8 : 0;
-        return _scene?.Draw(t, Position, Ghost, boost);
+        return _scene?.Draw(t, Position, Ghost, boost, Marks);
     }
+
+    /// <summary>Where on the screen a place on the path is, in points.</summary>
+    public Point PointOf(double position) { var (x, y) = Panorama.On(Columns, Rows, _leg, position); return new((x + .5) * PixelSize, (y + .5) * PixelSize); }
 }
 
 /// <summary>The small picture of the mini window and of the warning.</summary>
@@ -92,7 +96,7 @@ public sealed class StripView : SceneView
     Strip? _scene;
     protected override int PixelSize => 3;
     public StripMood Mood { get; set; }
-    protected override void Resized(int columns, int rows) => _scene = new(columns, rows);
+    protected override void Resized(int columns, int rows) => _scene = new(columns, rows, Skin.Leg);
     protected override Canvas? Draw(double t) => _scene?.Draw(t, Mood);
 }
 
