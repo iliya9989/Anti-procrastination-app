@@ -19,11 +19,11 @@ public class ScreenChromeMoreTests
 
     [Fact] public void Full_screen_incognito_another_screen_and_a_PDF()
     {
-        Native.SetThreadDpiAwarenessContext(-4); using var c = new ChromeDriver(); string study = c.Open("study/lesson"); using var a = new AppDriver(1, s => Lists(s, Site("study.localhost")), c.Id); Fly(a);
+        Native.SetThreadDpiAwarenessContext(-4); using var c = new ChromeDriver(); string study = c.Ready(c.Open("study/lesson")); using var a = new AppDriver(1, s => Lists(s, Site("study.localhost")), c.Id); Fly(a);
         string pdf = Path.Combine(a.Data, "lecture.pdf"); File.WriteAllText(pdf, "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF"); string file = c.OpenAny(new Uri(pdf).AbsoluteUri); Calm(a, 3, "a PDF from the laptop"); c.Close(file); c.Activate(study);
 
         Assert.DoesNotContain("EXCEPTION", c.Eval(study, "document.documentElement.requestFullscreen().then(() => 'full')")); Thread.Sleep(900); Native.GetWindowRect(c.Window, out var full); Assert.Equal(Screen.PrimaryScreen!.Bounds.Width, full.Width); Calm(a, 2.6, "the lesson on the whole screen"); c.Eval(study, "document.exitFullscreen()"); Thread.Sleep(700);
-        string chat = c.Open("chat/room"); Assert.DoesNotContain("EXCEPTION", c.Eval(chat, "document.documentElement.requestFullscreen().then(() => 'full')")); Warned(a, "chat.localhost"); Thread.Sleep(300); OnTop(); a.Click("BackButton"); Gone(a); Assert.True(c.Shown(study)); c.Close(chat); Thread.Sleep(500);
+        string chat = c.Ready(c.Open("chat/room")); Assert.DoesNotContain("EXCEPTION", c.Eval(chat, "document.documentElement.requestFullscreen().then(() => 'full')")); Warned(a, "chat.localhost"); Thread.Sleep(300); OnTop(); a.Click("BackButton"); Gone(a); Assert.True(c.Shown(study)); c.Close(chat); Thread.Sleep(500);
 
         var before = c.Windows; Native.GetWindowRect(c.Window, out var place); string secret = c.Incognito("secret/page"); AppDriver.Until(() => c.Windows.Except(before).Any(), "the incognito window"); IntPtr hidden = c.Windows.Except(before).First(), main = before[0]; Native.SetWindowPos(main, -2, 0, 0, 0, 0, 0x13); Native.SetWindowPos(hidden, 0, place.Left, place.Top, place.Width, place.Height, 0x40); /* it covers the ordinary window completely */ Warned(a, "Окно Chrome без расширения: инкогнито или другой профиль"); Assert.False(a.Shows("Это для учёбы · 3")); a.Click("BackButton"); AppDriver.Until(() => Native.IsIconic(hidden), "incognito is minimised"); Gone(a); Assert.False(Native.IsIconic(main)); c.Close(secret); Native.SetWindowPos(main, -1, 0, 0, 0, 0, 0x13);
 
@@ -53,6 +53,13 @@ public class ScreenChromeMoreTests
     }
 
     /// <summary>One press adds the site from Chrome, without copying the address. Outside a flight the extension is asked only for that moment.</summary>
+    /// <summary>A lecture in an allowed tab: nobody touches the laptop for more than twenty minutes, and nobody is asked. The tone is too quiet to be heard.</summary>
+    [Fact] public void A_lecture_is_not_interrupted_by_a_question()
+    {
+        Native.SetThreadDpiAwarenessContext(-4); using var c = new ChromeDriver(sound: true); string study = c.Ready(c.Open("study/lecture")); c.Eval(study, "(() => { const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); g.gain.value = .003; o.connect(g).connect(a.destination); o.start(); return a.resume(); })()");
+        using var a = AppDriver.Alone(120, s => { ScreenChromeTests.Lists(s, ScreenChromeTests.Site("study.localhost")); s.SetSetting("minutes", "90"); }, c.Id); ScreenChromeTests.Fly(a); Quiet.Touch(); var t = Stopwatch.StartNew(); while (t.Elapsed.TotalSeconds < 17) { Assert.False(a.Has("TurnTitle"), "a question after " + t.Elapsed); Assert.False(a.Has("WarningTitle")); Thread.Sleep(200); } // more than thirty minutes for the program
+    }
+
     [Fact] public void The_open_site_is_added_with_one_press()
     {
         Native.SetThreadDpiAwarenessContext(-4); using var c = new ChromeDriver(); c.Open("study/lesson"); using var a = new AppDriver(1, s => { }, c.Id); a.Text("WayTitle", 20); a.Click("Start"); AppDriver.Until(() => a.Text("CheckChrome") == "Расширение Chrome на связи", "the link with Chrome", 12); a.Click("Отмена"); a.Click("Списки"); string Rules() { using var s = new App.Data.Store(a.Data); return string.Join(' ', s.Rules(1).Select(r => r.Rule.Kind + ":" + r.Rule.Value)); }

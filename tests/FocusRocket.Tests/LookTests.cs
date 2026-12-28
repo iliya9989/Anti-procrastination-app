@@ -32,6 +32,12 @@ public class LookTests
         }
     }
 
+    /// <summary>The picture of the installer: setup/banner.png is this file.</summary>
+    [Fact] public void Banner()
+    {
+        const int w = 155, h = 50; var all = new Panorama(304, 193, 0).Draw(3, .61, .61, 0); var c = new Canvas(w, h); for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) c.Data[y * w + x] = all.Data[(y + 34) * 304 + x + 122]; Save(c, 4, "banner");
+    }
+
     /// <summary>All pictures of the checkpoints, open ones and a closed one.</summary>
     [Fact] public void Checkpoints()
     {
@@ -104,14 +110,24 @@ public class LookTests
         if (Environment.GetEnvironmentVariable("FOCUS_ROCKET_DB") is not { } from) return;
         string dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "focus-rocket-copy-" + Guid.NewGuid().ToString("N"))).FullName; foreach (var f in Directory.GetFiles(from, "focus-rocket.db*")) File.Copy(f, Path.Combine(dir, Path.GetFileName(f)));
         string Count(string file) { using var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(dir, file)};Pooling=False"); c.Open(); return string.Join(", ", new[] { "SELECT count(*) FROM subjects WHERE hidden = 0", "SELECT count(*) FROM rules", "SELECT count(*) FROM flights", "SELECT round(ifnull(sum(points), 0), 6) FROM flights", "SELECT count(*) FROM violations", "SELECT count(*) FROM service_windows", "SELECT count(*) FROM current_flight", "PRAGMA user_version" }.Select(q => { using var x = c.CreateCommand(); x.CommandText = q; return x.ExecuteScalar()!.ToString(); })); }
-        string before = Count("focus-rocket.db"), icons, language, same; using (var s = new Store(dir, "en"))
+        string before = Count("focus-rocket.db"), icons, language, same, news; using (var s = new Store(dir, "en"))
         {
+            var today = DateOnly.FromDateTime(DateTime.Now); var ever = s.Between(s.FirstDay() ?? today, today); news = "achievements " + string.Join(", ", s.Awards().Select(a => $"{a.Code} {a.At:dd.MM HH:mm}")) + $"\nall time: {ever.Minutes:0.0} min, {ever.Arrived} of {ever.Flights} flights, lost {ever.Lost:0.0}, reasons {string.Join(", ", ever.Reasons)}, lists {ever.Subjects.Count}, days {string.Join(", ", ever.Days.Where(d => d.Minutes > 0).Select(d => $"{d.Day:dd.MM} {d.Minutes:0.0}"))}, foes {ever.Foes.Count}, journal {s.JournalLines()}, tour {s.Setting("tour")}";
             icons = string.Join("/", s.Subjects().Select(x => x.Icon)); language = s.Setting("language")!; var stop = s.Rules(null).Select(x => x.Rule).ToList(); int kept = 0, all = 0, rows = 0; static int Size(List<Core.RuleNode> l) => l.Sum(n => 1 + Size(n.Children));
             // Every address of a list has to stay allowed, and everything on the stop list has to stay forbidden for an empty list
             foreach (var x in s.Subjects()) { var rules = s.Rules(x.Id).Select(r => r.Rule).ToList(); var p = new Core.AccessPolicy(rules, stop); rows += Size(Core.RuleTree.Build(rules)); foreach (var r in rules.Where(r => r.Kind is Core.RuleKind.Site or Core.RuleKind.Section or Core.RuleKind.Page)) { all++; if (p.Judge(new Core.TabInfo("https://" + r.Value, "")).Kind == Core.VerdictKind.Allowed) kept++; } }
             int shut = stop.Count(r => r.Kind == Core.RuleKind.Site && new Core.AccessPolicy([], stop).Judge(new Core.TabInfo("https://" + r.Value, "")) is { Kind: Core.VerdictKind.Forbidden, OnStop: true }); same = $"addresses still allowed {kept} of {all}, stop sites still forbidden {shut} of {stop.Count(r => r.Kind == Core.RuleKind.Site)}, cards of sites {rows}";
         }
-        Tell("upgrade", $"lists, rules, flights, points, violations, service, unfinished, version\nbefore {before}\nafter  {Count("focus-rocket.db")}\nicons {icons}, language {language}, copy made {File.Exists(Path.Combine(dir, "backups", $"before-version-{Count("focus-rocket.db").Split(' ')[^1]}.db"))}\n{same}"); Directory.Delete(dir, true);
+        Tell("upgrade", $"lists, rules, flights, points, violations, service, unfinished, version\nbefore {before}\nafter  {Count("focus-rocket.db")}\nicons {icons}, language {language}, copy made {File.Exists(Path.Combine(dir, "backups", $"before-version-{Count("focus-rocket.db").Split(' ')[^1]}.db"))}\n{same}\n{news}"); Directory.Delete(dir, true);
+    }
+
+    /// <summary>A copy of real data in any build: FOCUS_ROCKET_DB=folder, FOCUS_ROCKET_EXE=program. With the previous version it shows that there is a way back.</summary>
+    [Fact] public void Real_data_open_in_this_build()
+    {
+        if (Environment.GetEnvironmentVariable("FOCUS_ROCKET_DB") is not { } from) return; string copy = Path.Combine(Path.GetTempPath(), "focus-rocket-real-" + Guid.NewGuid().ToString("N") + ".db"); File.Copy(Path.Combine(from, "focus-rocket.db"), copy);
+        Native.SetThreadDpiAwarenessContext(-4); using var a = new AppDriver(1, s => { s.TakeCopy(copy); s.SetSetting("main", ""); }); File.Delete(copy); string way = a.Text("WayTitle", 20) + ", " + a.Text("WayKm"); Thread.Sleep(1800); string build = Path.GetFileName(Path.GetDirectoryName(Environment.GetEnvironmentVariable("FOCUS_ROCKET_EXE") ?? "x/debug"))!; AppDriver.Shot("Focus Rocket", "real-home-" + build);
+        a.Click("Списки"); a.Text("LinkBox"); Thread.Sleep(400); AppDriver.Shot("Focus Rocket", "real-lists-" + build); foreach (string page in new[] { "Ачивки", "Статистика" }) if (a.Shows(page)) { a.Click(page); Thread.Sleep(500); AppDriver.Shot("Focus Rocket", $"real-{(page == "Ачивки" ? "awards" : "stats")}-{build}"); }
+        Assert.False(File.Exists(Path.Combine(a.Data, "errors.log"))); Tell("real-" + build, way);
     }
 
     /// <summary>For the published build: FOCUS_ROCKET_EXE=publish\FocusRocket\FocusRocket.exe. It opens, looks right and closes; no check and no flight, because it would look at the person's own windows and tabs.</summary>

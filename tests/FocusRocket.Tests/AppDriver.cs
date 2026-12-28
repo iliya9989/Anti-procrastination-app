@@ -113,7 +113,7 @@ sealed class AppDriver : IDisposable
     /// <summary>An open list or a set of icons is a window of its own: it is found by something inside it.</summary>
     public static void ShotPopup(string inside, string file) { var e = Find(ByName(inside)); while (e is not null && e.Current.NativeWindowHandle == 0) e = TreeWalker.RawViewWalker.GetParent(e); if (e is not null) Shot(e.Current.NativeWindowHandle, file); }
     public static void Shot(string title, string file) => Shot(Handle(title), file);
-    static void Shot(IntPtr h, string file)
+    internal static void Shot(IntPtr h, string file)
     {
         if (h == 0) return;
         Native.SetThreadDpiAwarenessContext(-4); Native.DwmGetRect(h, 9, out RECT r, 16); if (r.IsEmpty) return;

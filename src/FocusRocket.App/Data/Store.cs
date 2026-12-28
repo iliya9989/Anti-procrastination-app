@@ -328,30 +328,48 @@ public sealed class Store : IDisposable
         return new((int)Ask("SELECT count(*) FROM subjects WHERE hidden = 0"), (int)Ask("SELECT count(*) FROM flights"), Ask("SELECT ifnull(sum(points), 0) FROM flights"));
     }
 
-    /// <summary>What is in a copy. Null when the file is damaged, was made by a newer version or is something else.</summary>
-    public static Contents? Look(string file)
+    /// <summary>What is in a copy. Null when the file is damaged, was made by a newer version or is something else. The file the program works with now is not a copy.</summary>
+    public Contents? Look(string file)
     {
+        if (Path.GetFullPath(file).Equals(Path.GetFullPath(Path.Combine(Folder, FileName)), StringComparison.OrdinalIgnoreCase)) return null;
         try
         {
-            using var c = Open(file, SqliteOpenMode.ReadOnly);
-            using var q = c.CreateCommand();
-            q.CommandText = "PRAGMA quick_check(1)";
-            if (q.ExecuteScalar() is not "ok") return null;
-            q.CommandText = "PRAGMA user_version";
-            return q.ExecuteScalar() is >= 1L and <= SchemaVersion ? ContentsOf(c) : null;
+            return With(file, c =>
+            {
+                using var q = c.CreateCommand();
+                q.CommandText = "PRAGMA quick_check(1)";
+                if (q.ExecuteScalar() is not "ok") return null;
+                q.CommandText = "PRAGMA user_version";
+                return q.ExecuteScalar() is >= 1L and <= SchemaVersion ? ContentsOf(c) : null;
+            });
         }
-        catch (SqliteException) { return null; }
+        catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>Everything becomes as it was in the copy, in one step. What was here goes to a copy of its own first.</summary>
     public void TakeCopy(string file)
     {
         BackUp($"before-return-{DateTime.Now:yyyy-MM-dd-HHmmss}.db");
-        using (var c = Open(file, SqliteOpenMode.ReadOnly)) c.BackupDatabase(_db);
+        With(file, c => { c.BackupDatabase(_db); return true; });
         Run("PRAGMA journal_mode=WAL");
         Prepare(null);
         BackUpToday();
     }
+
+    /// <summary>SQLite puts its own files beside the one it reads. The copy may lie on a flash drive or among the others, so another one is read in its place.</summary>
+    static T With<T>(string file, Func<SqliteConnection, T> read)
+    {
+        string aside = Path.Combine(Path.GetTempPath(), $"focus-rocket-reading-{Guid.NewGuid():N}.db");
+        try
+        {
+            File.Copy(file, aside);
+            File.SetAttributes(aside, FileAttributes.Normal); // from a place where nothing may be changed it comes with the same ban
+            using var c = Open(aside, SqliteOpenMode.ReadWrite);
+            return read(c);
+        }
+        finally { foreach (var tail in new[] { "", "-wal", "-shm" }) File.Delete(aside + tail); }
+    }
+
     static string TodayCopy => $"focus-rocket-{DateTime.Now:yyyy-MM-dd}.db";
 
     /// <summary>Every flight renews the copy of the day, so nothing is lost even if the program stays open for a week. Trouble with copies is not a reason to stop.</summary>

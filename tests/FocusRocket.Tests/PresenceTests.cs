@@ -63,7 +63,12 @@ public class PresenceTests
     }
 
     [Fact] public void The_fast_time_of_tests_asks_nobody() { var f = new Flight(New().f.Data) { AsksIfHere = false }; Run(f, 80); Assert.Equal((false, false, 80.0), (f.Asks, f.Away, f.Points)); }
+}
 
+/// <summary>What Windows says about the sound of other programs. These checks go alone: they look at the whole process.</summary>
+[Collection("language")]
+public class ListenerTests
+{
     /// <summary>A tone a thousand times quieter than a usual one: Windows hears it, a person does not.</summary>
     [Fact] public void A_program_that_plays_is_heard()
     {
@@ -71,5 +76,11 @@ public class PresenceTests
         for (int i = 0; i < n; i++) w.Write((short)(Math.Sin(i * .05) * 33)); s.Position = 0;
         uint me = (uint)Environment.ProcessId; Assert.False(Listener.Hears([])); Assert.False(Listener.Hears([me])); using var p = new SoundPlayer(s); p.Play(); bool heard = false; for (int i = 0; i < 40 && !heard; i++) { Thread.Sleep(50); heard = Listener.Hears([me]); }
         Assert.True(heard); Assert.False(Listener.Hears([4])); p.Stop();
+    }
+
+    /// <summary>During a long lecture Windows is asked again and again: nothing may be left behind.</summary>
+    [Fact] public void Listening_leaves_nothing_behind()
+    {
+        void Ask(int times) { for (int i = 0; i < times; i++) Listener.Hears([4]); GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); } int Handles() { using var x = System.Diagnostics.Process.GetCurrentProcess(); return x.HandleCount; } Ask(50); int before = Handles(); Ask(400); Assert.InRange(Handles() - before, -500, 60);
     }
 }

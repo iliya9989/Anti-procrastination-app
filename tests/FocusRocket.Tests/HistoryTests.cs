@@ -88,18 +88,18 @@ public sealed class HistoryTests : IDisposable
     [Fact] public void Data_come_back_from_a_copy_and_the_present_ones_are_kept()
     {
         using var s = New(); Fly(s, 50); s.SetSetting("volume", "35"); string copy = Path.Combine(_dir, "mine.db"); File.Copy(Directory.GetFiles(s.Copies).Single(), copy); s.AddSubject("Fyzika", "comet"); Fly(s, 10); s.SetSetting("volume", "90");
-        Assert.Equal(new Contents(1, 1, 50), Store.Look(copy)); Assert.Equal(new Contents(2, 2, 60), s.Contents()); s.TakeCopy(copy); Assert.Equal(new Contents(1, 1, 50), s.Contents()); Assert.NotEqual("90", s.Setting("volume")); Assert.Equal(new Contents(2, 2, 60), Store.Look(Directory.GetFiles(s.Copies, "before-return-*.db").Single()));
-        Fly(s, 5); Assert.Equal(55, s.Points()); s.Dispose(); using var again = New(); Assert.Equal((55.0, null), (again.Points(), again.Restored)); // it is an ordinary file again and opens as usual
+        Assert.Equal(new Contents(1, 1, 50), s.Look(copy)); Assert.Equal(new Contents(2, 2, 60), s.Contents()); s.TakeCopy(copy); Assert.Equal(new Contents(1, 1, 50), s.Contents()); Assert.NotEqual("90", s.Setting("volume")); Assert.Equal(new Contents(2, 2, 60), s.Look(Directory.GetFiles(s.Copies, "before-return-*.db").Single()));
+        Assert.DoesNotContain(Directory.GetFiles(_dir), f => f.StartsWith(copy) && f != copy); Assert.All(Directory.GetFiles(s.Copies), f => Assert.EndsWith(".db", f)); /* nothing appears beside the copies */ Fly(s, 5); Assert.Equal(55, s.Points()); s.Dispose(); using var again = New(); Assert.Equal((55.0, null), (again.Points(), again.Restored)); // it is an ordinary file again and opens as usual
     }
 
     [Fact] public void An_old_copy_is_brought_to_the_present_version()
     {
-        using var s = New(); string old = Path.Combine(AppContext.BaseDirectory, "release-0.1.3.db"); Assert.Equal(new Contents(2, 1, 50), Store.Look(old)); s.TakeCopy(old); Assert.Contains("space", s.Awards().Select(a => a.Code)); Assert.All(s.Rules(null), r => Assert.False(r.Rule.Allow)); Assert.Equal(3L, Ask<long>("PRAGMA user_version"));
+        using var s = New(); string old = Path.Combine(AppContext.BaseDirectory, "release-0.1.3.db"); Assert.Equal(new Contents(2, 1, 50), s.Look(old)); s.TakeCopy(old); Assert.Contains("space", s.Awards().Select(a => a.Code)); Assert.All(s.Rules(null), r => Assert.False(r.Rule.Allow)); Assert.Equal(3L, Ask<long>("PRAGMA user_version"));
     }
 
     [Fact] public void Strange_files_are_refused()
     {
-        using var s = New(); string f = Path.Combine(_dir, "x.db"); Assert.Null(Store.Look(f)); File.WriteAllText(f, "hello"); Assert.Null(Store.Look(f)); File.Delete(f); Sql("CREATE TABLE a(b)", f); Assert.Null(Store.Look(f)); File.Copy(Directory.GetFiles(s.Copies).Single(), f, true); Assert.NotNull(Store.Look(f)); Sql("PRAGMA user_version = 99", f); Assert.Null(Store.Look(f));
+        using var s = New(); Assert.Null(s.Look(Path.Combine(_dir, "focus-rocket.db"))); /* it is not a copy, the program works with it now */ string f = Path.Combine(_dir, "x.db"); Assert.Null(s.Look(f)); File.WriteAllText(f, "hello"); Assert.Null(s.Look(f)); File.Delete(f); Sql("CREATE TABLE a(b)", f); Assert.Null(s.Look(f)); File.Copy(Directory.GetFiles(s.Copies).Single(), f, true); Assert.NotNull(s.Look(f)); File.SetAttributes(f, FileAttributes.ReadOnly); Assert.NotNull(s.Look(f)); File.SetAttributes(f, FileAttributes.Normal); Sql("PRAGMA user_version = 99", f); Assert.Null(s.Look(f));
     }
 
     static DateOnly Day(int shift) => DateOnly.FromDateTime(DateTime.Now).AddDays(shift);

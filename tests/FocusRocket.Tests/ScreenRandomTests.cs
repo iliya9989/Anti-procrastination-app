@@ -10,7 +10,7 @@ namespace FocusRocket.Tests;
 public class ScreenRandomTests
 {
     // The buttons of the window frame would close the program, and a file dialog would stop everything
-    static readonly string[] Skip = ["Minimize", "Maximize", "Restore", "Close", "System", "Свернуть", "Развернуть", "Закрыть", "Выбрать файл программы…", "Choose an app file…"];
+    static readonly string[] Skip = ["Minimize", "Maximize", "Restore", "Close", "System", "Свернуть", "Развернуть", "Закрыть", "Выбрать файл программы…", "Choose an app file…", "Взять из копии…", "Restore a copy…"];
 
     // Half of the presses go along the way of a flight, otherwise it would rarely begin
     static readonly string[] Way = ["Start", "Fly", "PauseButton", "StopButton", "BackButton", "WarningPause", "TurnButton"], WayByName = ["Полёт", "Flight", "Ещё полёт", "Fly again", "Сорвать полёт", "Abort the flight", "Лететь дальше", "Fly on"];

@@ -94,10 +94,13 @@ public partial class SettingsPage : UserControl
     {
         if (!_catching) return;
         e.Handled = true;
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        Catch(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
+    }
+
+    internal void Catch(Key key, ModifierKeys held)
+    {
         if (key == Key.Escape) { StopCatching(Loc.T("set.keysNote")); return; }
         if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin or Key.None or Key.DeadCharProcessed or Key.ImeProcessed) return; // more is coming
-        var held = Keyboard.Modifiers;
         Choose(new((held.HasFlag(ModifierKeys.Alt) ? 1u : 0) | (held.HasFlag(ModifierKeys.Control) ? 2u : 0) | (held.HasFlag(ModifierKeys.Shift) ? 4u : 0), (uint)KeyInterop.VirtualKeyFromKey(key)));
     }
 
@@ -123,7 +126,7 @@ public partial class SettingsPage : UserControl
     /// <summary>Says what is in the copy and what will be lost, and replaces the data only after a yes.</summary>
     internal void Offer(string file)
     {
-        if (Store.Look(file) is not { } copy) { _ask(Loc.T("set.badTitle"), Loc.T("set.badText"), Loc.T("common.close"), "", _ => { }); return; }
+        if (_c.Store.Look(file) is not { } copy) { _ask(Loc.T("set.badTitle"), Loc.T("set.badText"), Loc.T("common.close"), "", _ => { }); return; }
         string Tell(Contents x) => Loc.T("set.contents", Lists(x.Lists), Loc.N("set.flights", x.Flights), Texts.Points(x.Points));
         _ask(Loc.T("set.takeAsk"), Loc.T("set.takeText", Tell(copy), Tell(_c.Store.Contents())), Loc.T("set.takeYes"), Loc.T("common.cancel"), yes =>
         {

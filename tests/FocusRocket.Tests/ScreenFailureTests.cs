@@ -50,7 +50,7 @@ public class ScreenFailureTests
     [Fact] public void Keys_taken_by_another_program_are_not_promised()
     {
         Native.SetThreadDpiAwarenessContext(-4); Assert.True(RegisterHotKey(0, 77, 0x4003, Quiet.Key), "the keys are free now");
-        try { using var w = new OtherProgram("Chat.exe", "Чат", Screen.PrimaryScreen!.Bounds.X + 200, 260, 700, 500, "Firebrick", true); using var a = new AppDriver(1, Real(50), w.Id); Fly(a); w.Show(); a.Text("WarningTitle"); Assert.False(a.Shows("Клавиши Ctrl + Alt + Backspace тоже вернут к учёбе.")); a.Click("BackButton"); AppDriver.Until(() => w.Hidden, "the button works"); NoErrors(a); }
+        try { using var w = new OtherProgram("Chat.exe", "Чат", Screen.PrimaryScreen!.Bounds.X + 200, 260, 700, 500, "Firebrick", true); using var a = new AppDriver(1, Real(50), w.Id); Fly(a); w.Show(); a.Text("WarningTitle"); Assert.DoesNotContain(AppDriver.AllTexts(), t => t.Contains("тоже вернут к учёбе")); a.Click("BackButton"); AppDriver.Until(() => w.Hidden, "the button works"); NoErrors(a); }
         finally { UnregisterHotKey(0, 77); }
     }
 
@@ -65,7 +65,7 @@ public class ScreenFailureTests
     {
         using var a = new AppDriver(1, Real(50)); var pages = new (string Name, Action Go)[]
         {
-            ("home", () => { }), ("lists", () => { a.Click("Списки"); a.Text("LinkBox"); }), ("a name being typed", () => { a.Click("Списки"); a.Click("+ Новый список"); Thread.Sleep(300); a.SetValue("Название списка", "Физика"); }), ("the question about removal", () => { a.Click("Списки"); a.Click("Удалить"); a.Text("DialogTitle"); }),
+            ("home", () => { }), ("lists", () => { a.Click("Списки"); a.Text("LinkBox"); }), ("a name being typed", () => { a.Click("Списки"); a.Click("+ Новый список"); Thread.Sleep(300); a.SetValue("Название списка", "Физика"); }), ("achievements", () => { a.Click("Ачивки"); a.Text("NextText"); }), ("statistics", () => { a.Click("Статистика"); a.Text("StatsTitle"); }), ("keys being chosen", () => { a.Click("Настройки"); a.Click("Keys"); }), ("the introduction", () => { a.Click("Настройки"); a.Click("Показать ещё раз"); a.Text("TourTitle"); }), ("the question about removal", () => { a.Click("Списки"); a.Click("Удалить"); a.Text("DialogTitle"); }),
             ("the check", () => { a.Click("Start"); a.Text("CheckList"); }), ("the help", () => { a.Click("Start"); a.Text("CheckList"); a.Click("Как поставить"); a.Text("DialogTitle"); }), ("the take-off", () => { a.Click("Start"); a.Text("CheckList"); a.Click("Fly"); Thread.Sleep(500); }),
             ("the result", () => { a.Click("Start"); a.Text("CheckList"); a.Click("Fly"); a.Text("Time"); a.Click("StopButton"); a.Click("Сорвать полёт"); a.Text("ResultTitle"); }),
         };
