@@ -23,7 +23,7 @@ public class ScaleTests
     /// <summary>What is left for the window above the taskbar, in points.</summary>
     static readonly (string Name, double Width, double Height, double Scale)[] Screens =
     [
-        ("1366x768-100", 1366, 720, 1), ("1920x1080-125", 1536, 816, 1.25), ("1920x1080-150", 1280, 672, 1.5), ("2560x1600-200", 1280, 752, 2), ("big-125", 1216, 800, 1.25), ("big-150", 1216, 800, 1.5),
+        ("1366x768-100", 1366, 720, 1), ("1920x1080-125", 1536, 816, 1.25), ("1920x1080-150", 1280, 672, 1.5), ("2560x1600-200", 1280, 752, 2), ("big-125", 1216, 800, 1.25), ("big-150", 1216, 800, 1.5), ("smallest-100", 1080, 620, 1),
     ];
 
     [Fact] public void Nothing_is_cut_off_in_Russian() => NothingIsCutOff("ru");
@@ -54,7 +54,7 @@ public class ScaleTests
         void Look(string page) { h.Layout(); Check(h, page, language, screen, bad); }
         T Named<T>(string name) where T : class => h.Named<T>(name); void Click(string name) => Named<ButtonBase>(name).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); void Link(string page, string link) { Named<TextBox>("LinkBox").Text = link; Look(page); }
         VisualTreeHelper.SetRootDpi(h.Window, new DpiScale(screen.Scale, screen.Scale)); if (h.Window.MinWidth > screen.Width || h.Window.MinHeight > screen.Height) bad.Add($"{language} {screen.Name}: the window is at least {h.Window.MinWidth}x{h.Window.MinHeight}, the screen has {screen.Width}x{screen.Height}");
-        Look("home"); Named<RadioButton>("PomodoroMode").IsChecked = true; for (int i = 0; i < 4; i++) Click("More"); Look("pomodoro"); Named<RadioButton>("PlainMode").IsChecked = true;
+        Look("home"); h.Click(Loc.T("home.earlier")); Look("the screen before"); h.Click(Loc.T("home.toRocket")); Named<RadioButton>("PomodoroMode").IsChecked = true; for (int i = 0; i < 4; i++) Click("More"); Look("pomodoro"); Named<RadioButton>("PlainMode").IsChecked = true;
         Named<RadioButton>("NavLists").IsChecked = true; Look("lists"); Link("a link", "https://docs.oracle.com/javase/tutorial/java/nutsandbolts/variables.html"); Link("a video", "https://www.youtube.com/watch?v=aircAruvnKk&list=PL1"); Link("not a link", "два слова"); Link("lists again", "");
         h.Click(Loc.T("lists.inside", "docs.oracle.com/javase")); Look("inside"); h.Click(Loc.T("lists.keepAsIs")); h.Click(Loc.T("lists.remove", "docs.oracle.com")); Look("removal"); h.Click(Loc.T("common.cancel")); h.Click(Loc.T("lists.stop")); Hidden.Pump(40); Look("stop list"); Named<RadioButton>("NavFlight").IsChecked = true;
         foreach (string page in new[] { "NavAwards", "NavStats", "NavSettings" }) { Named<RadioButton>(page).IsChecked = true; Look(page); }

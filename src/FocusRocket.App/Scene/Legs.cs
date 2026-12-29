@@ -37,6 +37,8 @@ public static class Legs
     static int End(int leg) => Knots[leg][^1].Points;
 
     public static RouteStop Goal(int leg) => Route.Stops.First(s => s.Points == End(leg));
+    /// <summary>«Земля — Луна».</summary>
+    public static string Name(int leg) => Loc.T("home.leg", Route.Stops.First(s => s.Points == Start(leg)).Name, Goal(leg).Name);
 
     public static (int Leg, double Position) At(double points)
     {

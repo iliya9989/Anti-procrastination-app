@@ -53,6 +53,14 @@ public class AwardTests
         Assert.Empty(bad);
     }
 
+    /// <summary>Where the rocket was when an achievement came: with it the achievement finds its scene. Of a broken flight only its share of the way counts.</summary>
+    [Fact] public void An_achievement_knows_where_the_rocket_was()
+    {
+        Flown[] way = [F(Noon, 150, true, 0, 6), F(Noon.AddHours(5), 100, false), F(Noon.AddDays(1), 60), F(Noon.AddDays(2), 90, true, 0)]; Dictionary<string, double> At(IEnumerable<Award> all) => all.ToDictionary(a => a.Code, a => Math.Round(a.Points, 6)); var got = At(Awards.From(way));
+        Assert.Equal((150, 150, 150, 240, 240, 330), (got["first"], got["marathon"], got["iss"], got["moon"], got["back"], got["days"])); Assert.DoesNotContain("mars", got.Keys);
+        string dir = Path.Combine(Path.GetTempPath(), "focus-rocket-test-" + Guid.NewGuid().ToString("N")); using (new Store(dir, "ru")) { } History.Write(dir, way.Reverse()); /* the order in the file does not matter */ using (var s = new Store(dir)) { Assert.Equal(330, s.Points(), 6); Assert.Equal(got.OrderBy(x => x.Key), At(s.Awards()).OrderBy(x => x.Key)); } Directory.Delete(dir, true);
+    }
+
     [Fact] public void Every_place_brings_its_achievement_at_its_points()
     {
         foreach (var s in Route.Stops.Skip(1)) { Assert.DoesNotContain(s.Key, Codes(F(Noon) with { Points = s.Points - .01 })); Assert.Contains(s.Key, Codes(F(Noon) with { Points = s.Points })); Assert.Contains(s.Key, Route.Passed(s.Points)); Assert.DoesNotContain(s.Key, Route.Passed(s.Points - .01)); }

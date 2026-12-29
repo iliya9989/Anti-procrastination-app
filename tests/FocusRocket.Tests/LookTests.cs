@@ -113,6 +113,18 @@ public class LookTests
         a.Text("WayTitle", 20); Thread.Sleep(2200); AppDriver.Shot("Focus Rocket", $"way-{points}");
     }
 
+    /// <summary>The screen where the rocket is and those it has left, one after another. Every achievement comes somewhere on the way; with 250 points there are only two flights, over the Moon.</summary>
+    [Theory] [InlineData("ru", 250)] [InlineData("en", 1500)] [InlineData("cs", 20000)] [InlineData("ru", 60000)] [InlineData("en", 77000)] public void Looking_back(string code, double points)
+    {
+        Native.SetThreadDpiAwarenessContext(-4); var l = new Language(code); using var a = new AppDriver(code, s =>
+        {
+            Fill(s); var at = DateTime.Today.AddDays(-1).AddHours(9); if (points == 250) { History.Write(s.Folder, [History.Fly(at, 150, true, 3, 6), History.Fly(at.AddHours(6), 100, true, 3, 4)]); return; }
+            var all = Awards.Feats.SelectMany(f => { var (before, last) = History.Way(f); return before.Append(last); }).ToList(); History.Write(s.Folder, all.Select(f => f with { Points = points / all.Count }));
+        });
+        a.Text("WayTitle", 20); IntPtr main = AppDriver.Handle("Focus Rocket"); Native.GetWindowRect(main, out var r); void Size(int w, int h) { Native.SetWindowPos(main, 0, 0, 0, w, h, 0x2 | 0x4 | 0x10); Thread.Sleep(700); } double k = Native.ScaleOf(Native.MonitorFromWindow(main, 2));
+        for (int i = 0; ; i++) { Thread.Sleep(700); AppDriver.Shot("Focus Rocket", $"back-{code}-{points}-{i}"); if (i < 3) { Size((int)(1080 * k), (int)(620 * k)); AppDriver.Shot("Focus Rocket", $"back-small-{code}-{points}-{i}"); Size(r.Width, r.Height); } if (i == 12 || !AppDriver.Pressable().Exists(e => e.Current.Name == l.T("home.earlier"))) break; a.Click(l.T("home.earlier")); }
+    }
+
     /// <summary>Some weeks of flights, so that the pages have something to show.</summary>
     internal static void Fly(Store s, int flights, double minutes)
     {

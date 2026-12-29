@@ -14,7 +14,8 @@ const run = {
   activate: async m => { await c.call('Target.activateTarget', { targetId: m.tab }); },
   close: async m => { await c.call('Target.closeTarget', { targetId: m.tab }); },
   eval: async m => c.eval(pages.get(m.tab), m.js),
-  worker: async m => c.eval(await c.attach(await c.worker(ext)), m.js),
+  // A worker that is being replaced at this very moment never answers, so the question has a time limit and may be asked again
+  worker: m => { const asked = (async () => c.eval(await c.attach(await c.worker(ext)), m.js))(); asked.catch(() => {}); return Promise.race([asked, sleep(4000).then(() => { throw new Error('the worker does not answer'); })]); },
 };
 for await (const line of readline.createInterface({ input: process.stdin })) { const m = JSON.parse(line); if (m.do === 'quit') break; try { say({ ok: (await run[m.do](m)) ?? null }); } catch (e) { say({ error: e.message }); } }
 await quit();

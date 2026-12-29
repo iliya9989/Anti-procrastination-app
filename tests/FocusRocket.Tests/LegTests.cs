@@ -16,6 +16,8 @@ public class LegTests
         Assert.Equal(["moon", "mars", "belt", "jupiter", "saturn", "proxima", "sirius", "trappist", "pleiades", "orion", "center", "andromeda", "edge"], Enumerable.Range(0, Legs.Count).Select(l => Legs.Goal(l).Key)); Assert.Equal((1.0, 1.0, 1.0), (Legs.Ghost(0, 210), Legs.Ghost(5, 18900), Legs.Ghost(12, 76650))); Assert.InRange(Legs.Ghost(0, 209), .9, .999);
     }
 
+    [Fact] public void Every_leg_begins_where_the_one_before_ends() { Assert.Equal(["Земля — Луна", "Луна — Марс", "Марс — Пояс астероидов"], Enumerable.Range(0, 3).Select(Legs.Name)); for (int leg = 1; leg < Legs.Count; leg++) { Assert.Equal(leg, Legs.At(Legs.Goal(leg - 1).Points).Leg); Assert.StartsWith(Legs.Goal(leg - 1).Name + " — ", Legs.Name(leg)); Assert.All(Legs.Marks(leg - 1, Legs.Goal(leg - 1).Points), m => Assert.True(m.Open)); } }
+
     [Fact] public void A_checkpoint_opens_when_the_rocket_has_been_there()
     {
         bool[] Open(double p) => [.. Legs.Marks(0, p).Select(m => m.Open)]; Assert.Equal(["space", "iss", "satellites", "chandra", "turtles", "apollo"], Legs.Marks(0, 0).Select(m => m.Key)); Assert.Equal(0, Open(24.9).Count(x => x)); Assert.Equal([true, false, false, false, false, false], Open(25)); Assert.Equal([true, true, true, true, true, false], Open(152.98));

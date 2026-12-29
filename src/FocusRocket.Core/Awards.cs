@@ -6,7 +6,8 @@ public sealed record Flown(string Id, DateTimeOffset Started, DateTimeOffset End
 
 /// <param name="Code">The key of a stop of the route or of one of <see cref="Awards.Feats"/>.</param>
 /// <param name="Flight">The flight that has brought it.</param>
-public sealed record Award(string Code, DateTimeOffset At, string Flight);
+/// <param name="Points">Where the rocket was then: all points up to the end of that flight.</param>
+public sealed record Award(string Code, DateTimeOffset At, string Flight, double Points);
 
 /// <summary>What is counted over the flights.</summary>
 public enum Count
@@ -65,7 +66,7 @@ public static class Awards
         {
             points += f.Points;
             counts.Add(f);
-            foreach (string code in Route.Stops.Skip(1).Where(s => s.Points <= points + 1e-6).Select(s => s.Key).Concat(Feats.Where(x => !got.ContainsKey(x.Code) && counts.Reached(x)).Select(x => x.Code))) got.TryAdd(code, new(code, f.Ended, f.Id));
+            foreach (string code in Route.Stops.Skip(1).Where(s => s.Points <= points + 1e-6).Select(s => s.Key).Concat(Feats.Where(x => !got.ContainsKey(x.Code) && counts.Reached(x)).Select(x => x.Code))) got.TryAdd(code, new(code, f.Ended, f.Id, points));
         }
         return ([.. got.Values], counts);
     }

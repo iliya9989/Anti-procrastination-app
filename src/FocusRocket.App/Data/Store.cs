@@ -245,7 +245,10 @@ public sealed class Store : IDisposable
     public List<Award> Awards()
     {
         var order = Core.Awards.Places.Concat(Core.Awards.Focus).Select((code, i) => (code, i)).ToDictionary(x => x.code, x => x.i);
-        return [.. Many("SELECT code, at, flight_id FROM achievements", r => new Award(r.GetString(0), Time(r.GetString(1)), r.GetString(2))).Where(a => order.ContainsKey(a.Code)).OrderBy(a => a.At).ThenBy(a => order[a.Code])];
+        return [.. Many("""
+            SELECT a.code, a.at, a.flight_id, ifnull(way.points, 0.0) FROM achievements a
+            LEFT JOIN (SELECT id, sum(points) OVER (ORDER BY started_at, ended_at ROWS UNBOUNDED PRECEDING) AS points FROM flights) way ON way.id = a.flight_id
+            """, r => new Award(r.GetString(0), Time(r.GetString(1)), r.GetString(2), r.GetDouble(3))).Where(a => order.ContainsKey(a.Code)).OrderBy(a => a.At).ThenBy(a => order[a.Code])];
     }
 
     static DateTimeOffset Time(string s) => DateTimeOffset.Parse(s, CultureInfo.InvariantCulture);

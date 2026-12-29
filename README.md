@@ -33,7 +33,7 @@ The first countdown is 20 seconds, the next ones are 15, 10 and then 5. Every st
 
 ![Fifty minutes pass in seven seconds, the rocket reaches the Moon and two achievements open](docs/images/arrival.gif)
 
-The timer here is sped up: 50 minutes in about 7 seconds. After an arrival the distance is yours for good. New places and achievements open, and everything the rocket has met stays on the screen.
+The timer here is sped up: 50 minutes in about 7 seconds. After an arrival the distance is yours for good. New places and achievements open, and everything the rocket has met stays on that screen.
 
 ## What's inside
 
@@ -54,6 +54,8 @@ Whatever is not on the list is forbidden during a flight.
 
 There are 13 scenes, 19 places to reach and 57 meetings on the way, from Apollo 13 to a rover on Mars. The colours of the windows change with every scene.
 
+Each scene keeps its own collection. Two arrows beside the title take you back through the scenes you have flown, but never ahead of the rocket: what comes next stays a surprise.
+
 | Place | Study time from the start |
 |---|---|
 | Moon | 3.5 hours |
@@ -66,7 +68,7 @@ There are 13 scenes, 19 places to reach and 57 meetings on the way, from Apollo 
 
 ![The achievements page scrolls by: some cards are earned, others are still shadows](docs/images/achievements.gif)
 
-Of these, 19 come from places and 48 from the way you study: days in a row, flights without a single warning, Pomodoro rounds, hours on one subject. Each of the 48 brings its own object to the screen, and the object tells you something true about itself.
+Of these, 19 come from places and 48 from the way you study: days in a row, flights without a single warning, Pomodoro rounds, hours on one subject. Each of the 48 brings its own object to the scene where you earned it, and the object tells you something true about itself.
 
 ### Statistics
 
@@ -86,7 +88,7 @@ Hours by day and by list, completed and aborted flights, and what distracted you
 
 You need Windows 11 and, for studying in a browser, Chrome.
 
-1. **Run `FocusRocketSetup-1.0.4.exe`.** It is one file and needs neither administrator rights nor the internet. The file itself is not kept in this repository, but you can [build it](#for-developers).
+1. **Run `FocusRocketSetup-1.0.5.exe`.** It is one file and needs neither administrator rights nor the internet. The file itself is not kept in this repository, but you can [build it](#for-developers).
 2. **If Windows says "Windows protected your PC",** press **More info**, then **Run anyway**. The app has no paid signature, so Windows doesn't know it.
 3. **Add the Chrome extension.** The app shows how and copies the path for you. Without the extension it can't see your tabs, and Chrome is forbidden during a flight.
 4. **Follow the short tour and fill your first list.** Open what you study with and press **Add the open site**, or paste a link.
@@ -115,7 +117,7 @@ Unpack the .NET 10 SDK into `.tools/dotnet` (the version is in `global.json`), t
 |---|---|
 | `./dev.sh build` | Builds everything |
 | `./aside.sh quick` | Checks the logic and every screen in all three languages, a minute or two |
-| `./aside.sh` | All 712 checks, about 8 minutes. Needs Chrome, the internet and a built installer |
+| `./aside.sh` | All 736 checks, about 8 minutes. Needs Chrome, the internet and a built installer |
 | `./setup.sh` | Packs the installer into `publish` |
 
 ### Project layout

@@ -4,8 +4,9 @@ using static FocusRocket.App.Scene.Pixels;
 namespace FocusRocket.App.Scene;
 
 /// <summary>
-/// What every achievement for the way of flying brings into the pictures, wherever the rocket is. Some of them grow: the star of clean flights
-/// becomes a pulsar and then a nebula, one station takes the place of another. The rest find free places by themselves, see <see cref="Room"/>.
+/// What every achievement for the way of flying brings into the picture of the scene where it was earned. There it stays: each scene has its own set.
+/// Some of them grow: the star of clean flights becomes a pulsar and then a nebula, one station takes the place of another. The rest find free
+/// places by themselves, see <see cref="Room"/>.
 /// </summary>
 static class Gifts
 {

@@ -50,12 +50,15 @@ public sealed class PanoramaView : SceneView
     readonly global::System.Diagnostics.Stopwatch _clock = global::System.Diagnostics.Stopwatch.StartNew();
 
     protected override int PixelSize => 4;
-    public double Position { get; set; } = .5;
+    /// <summary>Where the rocket is on this leg, from 0 to 1. Null: it has flown on, and the person looks back.</summary>
+    public double? Position { get; set; } = .5;
     public double Ghost { get; set; } = .5;
     public IReadOnlyList<Mark> Marks { get; set; } = [];
-    /// <summary>The keys of everything that was earned, in the order it was earned: these things stand in the picture.</summary>
-    public IReadOnlyCollection<string> Earned { get => _earned; set { _earned = value; _scene?.Arrange(value); } }
+    /// <summary>The keys of everything that was earned in this scene, in the order it was earned: these things stand in the picture.</summary>
+    public IReadOnlyCollection<string> Earned { get => _earned; set { _earned = value; if (_scene?.Leg == _leg) _scene.Arrange(value); } }
     IReadOnlyCollection<string> _earned = [];
+    /// <summary>What was drawn last: while the next scene is being made, the one before stays as it was.</summary>
+    (double? Position, double Ghost, IReadOnlyList<Mark> Marks, IReadOnlyCollection<string> Earned) _drawn = (.5, .5, [], []);
     /// <summary>What the last flight has brought. It sparkles for a while.</summary>
     public IReadOnlySet<string> Fresh { get => _fresh; set { _fresh = value; _freshFrom = _clock.Elapsed.TotalSeconds; } }
     IReadOnlySet<string> _fresh = new HashSet<string>(); double _freshFrom, _now;
@@ -96,10 +99,10 @@ public sealed class PanoramaView : SceneView
 
     void Make(int version, int columns, int rows)
     {
-        int leg = _leg, title = _title, panel = _panel; var earned = _earned;
+        int leg = _leg, title = _title, panel = _panel; var earned = _earned; var only = Position is null ? earned : null;
         Task.Run(() =>
         {
-            var scene = new Panorama(columns, rows, leg, title, panel); scene.Arrange(earned);
+            var scene = new Panorama(columns, rows, leg, title, panel, only); scene.Arrange(earned);
             Dispatcher.BeginInvoke(() =>
             {
                 if (version != _version) return;
@@ -112,7 +115,9 @@ public sealed class PanoramaView : SceneView
     protected override Canvas? Draw(double t)
     {
         double g = _clock.Elapsed.TotalSeconds - _boostFrom, boost = g < .35 ? g / .35 : g < 1.9 ? 1 : g < 2.7 ? (2.7 - g) / .8 : 0;
-        return _scene?.Draw(_now = t, Position, Ghost, boost, Marks, _earned, Sparkling);
+        if (_scene is null) return null;
+        if (_scene.Leg == _leg) _drawn = (Position, Ghost, Marks, _earned);
+        return _scene.Draw(_now = t, _drawn.Position, _drawn.Ghost, boost, _drawn.Marks, _drawn.Earned, Sparkling);
     }
 
     /// <summary>The things that can be seen and have a place of their own, each with its middle and its size on the screen. Where several come in turn, the text is about the one that is there at the moment.</summary>

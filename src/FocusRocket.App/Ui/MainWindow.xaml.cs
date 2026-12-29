@@ -190,6 +190,7 @@ public partial class MainWindow : Window
 
     void Show(UIElement page)
     {
+        if (page != HomePage && _past is not null) { _past = null; SetScene(_points, null); } // the other pages have the colours of the place where the rocket is
         foreach (var (p, tab) in Pages) p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
         Hints.Visibility = HomePage.Visibility;
         _switching = true; (Pages.First(x => x.Page == page).Tab ?? NavFlight).IsChecked = true; _switching = false;
@@ -201,21 +202,57 @@ public partial class MainWindow : Window
     void ShowHome()
     {
         if (ResultPage.Visibility == Visibility.Visible) Space.Fresh = Space.Fresh; // under the result they could hardly be seen, so now they sparkle once more
+        _past = null;
         Show(HomePage);
         Dock.Visibility = Nav.Visibility = Goal.Visibility = Visibility.Visible;
-        double points = _c.Store.Points();
-        var at = Route.At(points);
-        WayTitle.Text = at.Next is null ? Loc.T("home.wayDone") : Loc.T("home.way", at.Next.To);
-        FitTitle();
-        WayKm.Text = Loc.T("home.km", Texts.Distance(at.Km));
-        WayLeft.Text = at.Next is null ? Loc.T("home.total", Texts.Points(points)) : Loc.T("home.left", at.Next.Of, Texts.Duration(at.PointsLeft));
+        Caption();
         RefreshPlan();
     }
+
+    /// <summary>The words over the picture: where the rocket is, or which way was flown here and when.</summary>
+    void Caption()
+    {
+        double points = _c.Store.Points(); int here = Legs.At(points).Leg, leg = _past ?? here;
+        var at = Route.At(points);
+        if (_past is null)
+        {
+            WayTitle.Text = at.Next is null ? Loc.T("home.wayDone") : Loc.T("home.way", at.Next.To);
+            WayKm.Text = Loc.T("home.km", Texts.Distance(at.Km));
+            WayLeft.Text = at.Next is null ? Loc.T("home.total", Texts.Points(points)) : Loc.T("home.left", at.Next.Of, Texts.Duration(at.PointsLeft));
+        }
+        else
+        {
+            var goal = Legs.Goal(leg);
+            WayTitle.Text = Legs.Name(leg);
+            WayKm.Text = _c.Store.Awards().Find(a => a.Code == goal.Key) is { } reached ? Loc.T("home.flown", Texts.Day(reached.At)) : Loc.T("home.km", Texts.Round(goal.Km));
+        }
+        WayLeft.Visibility = _past is null ? Visibility.Visible : Visibility.Collapsed; ToRocket.Visibility = _past is null ? Visibility.Collapsed : Visibility.Visible;
+        Pager.Visibility = here > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Earlier.IsEnabled = leg > 0; Later.IsEnabled = leg < here;
+        Earlier.ToolTip = leg > 0 ? Loc.T("home.earlier") + "\n" + Legs.Name(leg - 1) : null; Later.ToolTip = leg < here ? Loc.T("home.later") + "\n" + Legs.Name(leg + 1) : Loc.T("home.noFurther");
+        FitTitle();
+    }
+
+    /// <summary>The leg the person looks back at. Null: the one where the rocket is.</summary>
+    int? _past;
+
+    /// <summary>One screen back or forward, but never further than the rocket has flown: what is ahead stays a surprise.</summary>
+    void OnPage(object s, RoutedEventArgs e)
+    {
+        int here = Legs.At(_c.Store.Points()).Leg, leg = Math.Clamp((_past ?? here) + (s == Later ? 1 : -1), 0, here);
+        _past = leg < here ? leg : null;
+        Caption();
+        RefreshPlan();
+        Space.Fresh = Space.Fresh; // a part of what the last flight has brought may stand here
+    }
+
+    void OnToRocket(object s, RoutedEventArgs e) { if (_past is not null) ShowHome(); }
 
     /// <summary>The names of far places are long, and the title may not lie over the place itself.</summary>
     void FitTitle()
     {
-        const double full = 50, smallest = 32, left = 28;
+        const double full = 50, smallest = 28, margin = 28;
+        Pager.Measure(new(double.PositiveInfinity, double.PositiveInfinity)); double left = margin + Pager.DesiredSize.Width;
         double Wide(double size) { WayTitle.FontSize = size; WayTitle.Measure(new(double.PositiveInfinity, double.PositiveInfinity)); return WayTitle.DesiredSize.Width; }
         double room = Space.GoalLeft - left - 10, wide = Wide(full);
         if (room > 0 && wide > room) wide = Wide(Math.Max(smallest, Math.Floor(full * room / wide)));
@@ -225,12 +262,12 @@ public partial class MainWindow : Window
     void SetScene(double points, double? planned)
     {
         _points = points;
-        var (leg, position) = Legs.At(points);
+        var (here, position) = Legs.At(points); int leg = _past ?? here;
         var goal = Legs.Goal(leg);
         Skin.Use(leg);
         PaintTitle();
-        Space.Leg = leg; Space.Position = position; Space.Ghost = planned is { } after ? Legs.Ghost(leg, after) : position; Space.Marks = Legs.Marks(leg, points);
-        Space.Earned = [.. Route.Passed(points), .. _c.Store.Awards().Select(a => a.Code)];
+        Space.Leg = leg; Space.Position = _past is null ? position : null; Space.Ghost = planned is { } after ? Legs.Ghost(leg, after) : position; Space.Marks = Legs.Marks(leg, points);
+        Space.Earned = [.. Route.Passed(points), .. _c.Store.Awards().Where(a => Legs.At(a.Points).Leg == leg).Select(a => a.Code)]; // every scene keeps what was earned there
         GoalName.Text = goal.Name; GoalKm.Text = goal.Key == "moon" ? Loc.T("home.moonKm") : Texts.Round(goal.Km);
         PlaceHints();
     }
@@ -321,6 +358,7 @@ public partial class MainWindow : Window
     async void OnStart(object s, RoutedEventArgs e)
     {
         Tour.Finish(); // its last arrow points at this very button
+        OnToRocket(s, e); // it takes off from the place where it is
         StartButton.IsEnabled = false;
         Keyboard.ClearFocus();
         _extra.Clear(); ExtraList.ItemsSource = null;
@@ -391,7 +429,7 @@ public partial class MainWindow : Window
         RememberPlan();
         WayTitle.Text = Loc.T("home.lift");
         _c.Sounds.Play(Signal.Launch);
-        Dock.Visibility = Nav.Visibility = Goal.Visibility = Visibility.Collapsed;
+        Dock.Visibility = Nav.Visibility = Goal.Visibility = Pager.Visibility = Visibility.Collapsed;
         Space.Boost();
         await Task.Delay(Motion.On ? 2300 : 300);
         _c.Start(subject, minutes, rounds);

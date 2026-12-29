@@ -113,7 +113,8 @@ public sealed class Panorama
     /// <param name="leg">See <see cref="Legs"/>: 0 is from the Earth to the Moon.</param>
     /// <param name="title">How far to the right the title over the picture reaches: things keep away from it.</param>
     /// <param name="panel">How high the panel at the bottom is: nothing may hide behind it.</param>
-    public Panorama(int w, int h, int leg, int title = 0, int panel = LowestPanel)
+    /// <param name="only">The rocket has left this scene, and nothing but these things will ever stand here.</param>
+    public Panorama(int w, int h, int leg, int title = 0, int panel = LowestPanel, IReadOnlyCollection<string>? only = null)
     {
         (_w, _h, Leg, _title, _panel) = (w, h, leg, title, Math.Max(panel, LowestPanel));
         var look = Look.Legs[leg];
@@ -136,8 +137,8 @@ public sealed class Panorama
         (_from, _control, _to) = Path(w, h, leg);
         _frame = new(w, h);
         foreach (var thing in Things.All.Where(x => x.Leg == leg)) { var (x, y) = thing.At(_frame); _things.Add((thing, Round(x), Round(y))); }
-        var room = Empty(R, true); int want = Math.Clamp(w * h / 9500, 3, 12);
-        for (int i = 0; i < _things.Count; i++) if (Under(_things[i]) && room.Find(_things[i].What.Width, _things[i].What.Height, 2) is { } other) _things[i] = (_things[i].What, other.X, other.Y);
+        if (only is not null && Seat(only, R)) return;
+        var room = Sky(R); int want = Math.Clamp(w * h / 9500, 3, 12);
         _dock = room.Find(Gifts.DockWidth, Gifts.DockHeight, 3);
         while (_free.Count < want && room.Find(Gifts.Side, Gifts.Side, 3) is { } place) _free.Add(place);
         // In a small window the rest flies in front of the planet that is left behind, and when it is crowded there, closer together
@@ -152,6 +153,35 @@ public sealed class Panorama
             while (_free.Count < FewestPlaces && room.Find(Gifts.Side, Gifts.Side, 2, close) is { } place) _free.Add(place);
         }
     }
+
+    /// <summary>What is free around the planet at home. The things the title would lie over look for another place first, and the wide ones before the others: they need the largest.</summary>
+    Room Sky(int R)
+    {
+        var room = Empty(R, true);
+        foreach (var hidden in _things.Where(Under).OrderByDescending(x => x.What.Width).ToList()) if (room.Find(hidden.What.Width, hidden.What.Height, 2) is { } other) _things[_things.IndexOf(hidden)] = (hidden.What, other.X, other.Y);
+        return room;
+    }
+
+    /// <summary>
+    /// A scene the rocket has left is complete. So no room is kept for what is not there, and each thing gets a place of its own size: they can be seen all at once.
+    /// </summary>
+    /// <returns>False when there are too many of them. Then they come in turn, as in the other scenes.</returns>
+    bool Seat(IReadOnlyCollection<string> earned, int R)
+    {
+        var all = _things.ToArray(); _things.RemoveAll(x => !Stands(x.What, earned)); var room = Sky(R);
+        var left = Guests(earned).Append(Gifts.Station(earned)).OfType<string>().Select(code => Gifts.All[code]).OrderByDescending(x => x.Width * x.Height).ToList();
+        for (int way = 0; way < 3 && left.Count > 0; way++) // in the sky, in front of the planet that is left behind, and there closer together
+        {
+            if (way > 0) room = Empty(R, false);
+            left.RemoveAll(what => { if (room.Find(what.Width, what.Height, 2, way == 2) is not { } place) return false; _things.Add((what, place.X, place.Y)); return true; });
+        }
+        if (left.Count > 0) { _things.Clear(); _things.AddRange(all); }
+        return left.Count == 0;
+    }
+
+    /// <summary>Of what grows, this scene may have only a later stage: the ones before were earned in other scenes.</summary>
+    static bool Stands(Thing what, IReadOnlyCollection<string> earned) => earned.Contains(Gifts.Grown(what.Key, earned));
+    List<string> Guests(IReadOnlyCollection<string> earned) => Gifts.Guests(earned, key => _things.Exists(x => x.What.Key == key));
 
     Body BodyOf(Thing what) { if (!_bodies.TryGetValue(what, out var draw)) _bodies[what] = draw = what.Make(_frame); return draw; }
 
@@ -181,20 +211,20 @@ public sealed class Panorama
         return room;
     }
 
-    /// <summary>Puts everything that was earned into its place.</summary>
+    /// <summary>Puts everything that was earned in this scene into its place.</summary>
     /// <param name="earned">The keys, in the order they were earned.</param>
     public void Arrange(IReadOnlyCollection<string> earned)
     {
         if (ReferenceEquals(earned, _earned)) return;
         _earned = earned;
         var spots = new List<Spot>();
-        foreach (var (thing, x, y) in _things.Where(x => earned.Contains(x.What.Key)))
+        foreach (var (thing, x, y) in _things.Where(x => Stands(x.What, earned)))
         {
             var what = Gifts.Grown(thing.Key, earned) is var now && now != thing.Key ? Gifts.All[now] : thing;
             spots.Add(new(x, y, thing.Behind, 0, [(what, BodyOf(what))]));
         }
         if (_dock is { } dock && Gifts.Station(earned) is { } station) spots.Add(new(dock.X, dock.Y, false, 0, [(Gifts.All[station], BodyOf(Gifts.All[station]))]));
-        var guests = Gifts.Guests(earned, key => _things.Exists(x => x.What.Key == key));
+        var guests = Guests(earned);
         for (int i = 0; i < Math.Min(_free.Count, guests.Count); i++)
             spots.Add(new(_free[i].X, _free[i].Y, false, i * 3.7 % 10, [.. guests.Where((_, k) => k % _free.Count == i).Reverse().Select(code => (Gifts.All[code], BodyOf(Gifts.All[code])))]));
         _spots = spots;
@@ -211,12 +241,12 @@ public sealed class Panorama
 
     static readonly IReadOnlyCollection<string> Nothing = [];
 
-    /// <param name="pos">Where the rocket is on this leg, from 0 to 1.</param>
+    /// <param name="pos">Where the rocket is on this leg, from 0 to 1. Null: it has flown on, and the whole path is behind it.</param>
     /// <param name="ghost">Where it will be after the planned flight; 1 lights up the goal.</param>
     /// <param name="boost">From 0 to 1: the take-off burst.</param>
-    /// <param name="earned">The keys of everything the person has earned, in the order it was earned: only that can be seen.</param>
+    /// <param name="earned">The keys of everything the person has earned here, in the order it was earned: only that can be seen.</param>
     /// <param name="fresh">What the last flight has brought: it sparkles.</param>
-    public Canvas Draw(double t, double pos, double ghost, double boost, IReadOnlyList<Mark>? marks = null, IReadOnlyCollection<string>? earned = null, IReadOnlySet<string>? fresh = null)
+    public Canvas Draw(double t, double? pos, double ghost, double boost, IReadOnlyList<Mark>? marks = null, IReadOnlyCollection<string>? earned = null, IReadOnlySet<string>? fresh = null)
     {
         Arrange(earned ?? Nothing);
         var b = _b;
@@ -234,12 +264,12 @@ public sealed class Panorama
                 if (Dither((int)(x + i), (int)y) > i / 26.0 - .1) { b.Set(x + i, y - i * .24, _stars[i < 5 ? 3 : i < 14 ? 2 : 1]); if (i < 8) b.Set(x + i, y - i * .24 + 1, _stars[2]); }
         }
 
-        var P = Curve(_from, _control, _to, pos);
+        bool here = pos is not null; double at = pos ?? 1; var P = Curve(_from, _control, _to, at);
         for (int i = 2; i < 100; i += 2)
         {
             double q = i / 100.0; var p = Curve(_from, _control, _to, q);
-            if (p.X > P.X - 32 && p.X < P.X + 16) continue;
-            b.Set(p.X, p.Y, q < pos ? Gold : q <= ghost ? Cream : _stars[1]);
+            if (here && p.X > P.X - 32 && p.X < P.X + 16) continue;
+            b.Set(p.X, p.Y, q < at ? Gold : q <= ghost ? Cream : _stars[1]);
         }
         void Stand(bool behind) { foreach (var s in _spots) if (s.Behind == behind) s.Draw(b, t, fresh); }
         Stand(true);
@@ -249,18 +279,18 @@ public sealed class Panorama
         if (fresh is not null) foreach (var s in _spots) if (s.Now(t, fresh) is { Width: > 0 } what && fresh.Contains(what.Key)) Sparkle(b, s.X, s.Y, what.Width, what.Height, t);
         var g = Curve(_from, _control, _to, ghost);
         bool taken = marks?.Any(m => Curve(_from, _control, _to, m.Position) is var p && Math.Abs(p.X - g.X) < Signs.Radius + 4) == true; // the sign of the planned place would hide the question mark
-        if (ghost > pos + .02 && ghost < .99 && !taken)
+        if (here && ghost > at + .02 && ghost < .99 && !taken)
         {
             int gx = Round(g.X), gy = Round(g.Y); uint z = Math.Sin(t * 4) > 0 ? White : Peach;
             foreach (var (x, y) in Diamond) b.Set(gx + x, gy + y, z);
         }
-        if (ghost >= .99) for (double a = 0; a < 6.283; a += .07) if ((int)Math.Floor(a * 5 + t * 3) % 3 != 0) b.Set(_tx + Math.Cos(a) * (_tr + 4), _ty + Math.Sin(a) * (_tr + 4), Gold);
+        if (here && ghost >= .99) for (double a = 0; a < 6.283; a += .07) if ((int)Math.Floor(a * 5 + t * 3) % 3 != 0) b.Set(_tx + Math.Cos(a) * (_tr + 4), _ty + Math.Sin(a) * (_tr + 4), Gold);
 
         int px = Round(P.X + boost * 5), py = Round(P.Y + Math.Sin(t * 1.4) * 1.4);
-        Art.Smoke(b, t, a =>
+        if (here) Art.Smoke(b, t, a =>
         {
-            if (pos < .12) return (px - 26 - a * (34 + boost * 30), py + a * 7);
-            var q = Curve(_from, _control, _to, Math.Max(0, pos - .06 - a * .3));
+            if (at < .12) return (px - 26 - a * (34 + boost * 30), py + a * 7);
+            var q = Curve(_from, _control, _to, Math.Max(0, at - .06 - a * .3));
             return (Math.Min(q.X, px - 22) - 8 - boost * a * 26, q.Y);
         }, _puff);
         // The next closed checkpoint and those the planned flight will open shine a little
@@ -270,6 +300,7 @@ public sealed class Panorama
             var p = Curve(_from, _control, _to, m.Position);
             Signs.Draw(b, Round(p.X), Round(p.Y), m.Open ? m.Key : null, m.Open ? Gold : m == next || m.Position <= ghost ? Cream : _stars[1], _sky[1]);
         }
+        if (!here) return b;
         Flame(b, px - 15, py, -1, 0, 11 + boost * 14, 2.8 + boost, t, Art.Fire);
         Put(b, Art.Rocket, px - 14, py - 9);
         return b;

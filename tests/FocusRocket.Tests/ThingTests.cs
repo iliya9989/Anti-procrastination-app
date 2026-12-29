@@ -16,8 +16,8 @@ public class ThingTests
     [Fact] public void What_was_met_can_be_seen()
     {
         var things = Things.All.Select(x => x.Key).ToHashSet(); Assert.Empty(Route.Meetings.Select(m => m.Key).Except(things)); Assert.Equal(["jupiter", "saturn", "pleiades", "orion", "andromeda"], Awards.Places.Except(things)); Assert.Empty(things.Except(Awards.Places).Except(Awards.Focus).Except(Route.Meetings.Select(m => m.Key))); Assert.Equal(Awards.Focus.Order(), Gifts.All.Keys.Order());
-        // It stands in the scene where the rocket is at that moment, or in the next one when this scene is almost over: nobody goes back to look at it
-        Assert.All(Route.Meetings, m => { int leg = Legs.At(m.Points).Leg; Assert.Contains(Things.All, x => x.Key == m.Key && (x.Leg == leg || x.Leg == leg + 1 && Legs.Goal(leg).Points - m.Points <= 10)); });
+        // It stands in the scene where the rocket is at that moment and in no other. Only Titan is met at the very end of a scene and belongs to the next one, where Saturn is
+        Assert.All(Route.Meetings, m => Assert.Equal(Legs.At(m.Points).Leg + (m.Key == "titan" ? 1 : 0), Assert.Single(Things.All, x => x.Key == m.Key).Leg));
         Assert.All(Enumerable.Range(6, Legs.Count - 6), leg => Assert.InRange(Things.All.Count(x => x.Leg == leg && Route.Meetings.Any(m => m.Key == x.Key)), 3, 4));
     }
 
@@ -49,21 +49,44 @@ public class ThingTests
         Assert.True(bad.Count == 0, string.Join("\n", bad.Take(40)));
     }
 
+    /// <summary>What came before may have been earned in other scenes: the double star shines where there was no single one, and a station flies without the first one.</summary>
+    [Fact] public void What_grows_does_not_need_its_beginning_here()
+    {
+        foreach (var (w, h) in new[] { (270, 146), (304, 191) }) for (int leg = 0; leg < Legs.Count; leg++) { var p = new Panorama(w, h, leg); foreach (string code in Awards.Focus) { p.Arrange([code]); Assert.Equal([code], p.Spots.SelectMany(s => s.Everything).Select(x => x.Key)); } }
+    }
+
+    /// <summary>A scene the rocket has left: the whole path is gold, there is neither the rocket nor a plan, and everything that was earned is in its place.</summary>
+    [Theory] [MemberData(nameof(Scenes))] public void Without_the_rocket_the_whole_path_is_behind(int leg)
+    {
+        const int w = 304, h = 191; var p = new Panorama(w, h, leg); uint gold = Pixels.Rgb("#ffd27a"); uint[] Look(double? pos, double ghost, params string[] earned) { p.Draw(3, pos, ghost, 0, null, earned); return [.. p.Draw(3, pos, ghost, 0, null, earned).Data]; } var past = Look(null, 1); Assert.Equal(past, Look(null, .3));
+        int Dots(uint[] picture) => Enumerable.Range(1, 48).Count(i => { var (x, y) = Panorama.On(w, h, leg, i / 50.0); return picture[Pixels.Round(y) * w + Pixels.Round(x)] == gold; }); Assert.InRange(Dots(past), 42, 48); /* the planets on both ends hide a few */ Assert.InRange(Dots(Look(.5, .6)), 5, 30);
+        var with = Look(.5, 1); int rocket = with.Zip(past).Count(x => x.First != x.Second); Assert.InRange(rocket, 400, 3000); // the rocket, its smoke and the ring around the goal
+        string[] all = [.. Things.All.Where(x => x.Leg == leg).Select(x => x.Key).Distinct()]; Assert.True(Look(null, 1, all).Zip(past).Count(x => x.First != x.Second) > 200);
+    }
+
+    /// <summary>In a scene the rocket has left no room is kept for what is not there, so its things stand side by side and do not come in turn.</summary>
+    [Fact] public void A_past_scene_shows_its_things_all_at_once()
+    {
+        string[] mine = ["space", "iss", "satellites", "chandra", "turtles", "apollo", "first", "gagarin", "tern", "marathon", "tomato", "lettuce"]; foreach (var (w, h) in new[] { (300, 179), (304, 191), (384, 196) }) foreach (int panel in new[] { 40, 49 }) { var p = new Panorama(w, h, 0, 121, panel, mine); p.Arrange(mine); Assert.Equal(mine.Order(), p.Spots.Select(s => Assert.Single(s.Everything).Key).Order()); }
+        for (int leg = 0; leg < Legs.Count; leg++) { string[] five = [.. Awards.Focus.Where(c => Gifts.Station([c]) is null).Where((_, i) => i % 9 == leg % 9), "captain"]; var p = new Panorama(304, 191, leg, 150, 40, five); p.Arrange(five); int turns = p.Spots.Count(s => s.Everything.Count() > 1); Assert.True(turns == 0, $"leg {leg}: {turns} places are shared by {string.Join(", ", five)}"); }
+        var empty = new Panorama(304, 191, 3, 0, 40, []); empty.Arrange([]); Assert.Empty(empty.Spots);
+    }
+
     /// <summary>How far the titles reach that a person can see in each scene, in all languages.</summary>
     static readonly Lazy<ILookup<int, int>> Titles = new(() =>
     {
-        var all = new List<(int Leg, int Width)>(); Hidden.Run(h => { var t = h.Named<System.Windows.Controls.TextBlock>("WayTitle"); t.FontSize = 50; foreach (string code in Language.Codes) { Loc.Use(code); foreach (var s in Route.Stops.Skip(2)) { t.Text = Loc.T("home.way", s.To); t.Measure(new(double.PositiveInfinity, double.PositiveInfinity)); all.Add((Legs.At(s.Points - 1).Leg, (int)Math.Ceiling((t.DesiredSize.Width + 28) / 4) + 2)); } } }); return all.ToLookup(x => x.Leg, x => x.Width);
+        var all = new List<(int Leg, int Width)>(); Hidden.Run(h => { var t = h.Named<System.Windows.Controls.TextBlock>("WayTitle"); t.FontSize = 50; foreach (string code in Language.Codes) { Loc.Use(code); void Add(int leg, string title) { t.Text = title; t.Measure(new(double.PositiveInfinity, double.PositiveInfinity)); all.Add((leg, (int)Math.Ceiling((t.DesiredSize.Width + 28 + (leg > 0 || title == Legs.Name(0) ? 110 : 0)) / 4) + 2)); } /* with the two buttons before it */ foreach (var s in Route.Stops.Skip(2)) Add(Legs.At(s.Points - 1).Leg, Loc.T("home.way", s.To)); for (int leg = 0; leg < Legs.Count - 1; leg++) Add(leg, Legs.Name(leg)); } }); return all.ToLookup(x => x.Leg, x => x.Width);
     });
 
     /// <summary>With everything earned, in windows of all sizes: nothing covers anything, nothing hides behind the panel, and there is always room for what is new.</summary>
     [Theory] [MemberData(nameof(Scenes))] public void Nothing_covers_anything(int leg)
     {
-        var bad = new System.Collections.Concurrent.ConcurrentBag<string>(); var titles = Titles.Value[leg].ToList(); var cases = from size in Windows from title in titles.Select(t => Math.Min(t, (int)Panorama.GoalLeft(size.W, size.H) - 2)).Distinct().Append(0) from panel in new[] { 40, 49 } /* the usual panel and the one with a long plan */ select (size.W, size.H, title, panel);
+        var bad = new System.Collections.Concurrent.ConcurrentBag<string>(); var titles = Titles.Value[leg].ToList(); var cases = from size in Windows from title in titles.Select(t => Math.Min(t, (int)Panorama.GoalLeft(size.W, size.H) - 2)).Distinct().Append(0) from panel in new[] { 40, 49 } /* the usual panel and the one with a long plan */ from past in new[] { false, true } /* the rocket has left the scene */ select (size.W, size.H, title, panel, past);
         Parallel.ForEach(cases, new ParallelOptions { MaxDegreeOfParallelism = 4 }, one =>
         {
-            var (w, h, title, panel) = one;
-            string where = $"{w}x{h} leg {leg} title {title} panel {panel}"; var p = new Panorama(w, h, leg, title, panel); p.Arrange(Everything); var spots = p.Spots.Where(s => s.Width > 0).ToList(); var own = Things.All.Where(x => x.Leg == leg).Select(x => x.Key).ToHashSet(); string Name(Spot s) => string.Join("/", s.Everything.Select(x => x.Key).Take(2)); bool Free(Spot s) => s.Everything.All(x => x.Leg < 0 && !own.Contains(x.Key) && Gifts.Grown("clean", Everything) != x.Key && Gifts.Grown("five", Everything) != x.Key);
-            if (spots.Count(Free) < (h - panel < 105 ? 3 : 4)) bad.Add($"{where}: only {spots.Count(Free)} free places"); if (!spots.Exists(s => s.Everything.Any(x => x.Key == "legend"))) bad.Add($"{where}: no place for a station");
+            var (w, h, title, panel, past) = one;
+            string where = $"{w}x{h} leg {leg} title {title} panel {panel}{(past ? " past" : "")}"; var p = new Panorama(w, h, leg, title, panel, past ? Everything : null); p.Arrange(Everything); var spots = p.Spots.Where(s => s.Width > 0).ToList(); var own = Things.All.Where(x => x.Leg == leg).Select(x => x.Key).ToHashSet(); string Name(Spot s) => string.Join("/", s.Everything.Select(x => x.Key).Take(2)); bool Free(Spot s) => s.Everything.All(x => x.Leg < 0 && !own.Contains(x.Key) && (leg > 0 || Gifts.Grown("clean", Everything) != x.Key) && Gifts.Grown("five", Everything) != x.Key);
+            if (spots.Count(Free) < (h - panel < 100 ? 2 : h - panel < 105 ? 3 : 4)) bad.Add($"{where}: only {spots.Count(Free)} free places"); if (!spots.Exists(s => s.Everything.Any(x => x.Key == "legend"))) bad.Add($"{where}: no place for a station");
             var circles = Legs.Marks(leg, 0).Select(m => (m.Key, P: Panorama.On(w, h, leg, m.Position))).ToList(); var name = (X: w * .815, Y: h * .47 + 10);
             foreach (var s in spots)
             {

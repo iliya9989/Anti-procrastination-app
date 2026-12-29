@@ -160,6 +160,38 @@ public class PagesTests
         h.Controller.ResetProgress(); h.Invoke("OnDataReplaced"); h.Click("Полёт"); Ready(h, t => t.Count == 0, "everything is gone"); Assert.Empty(space.Earned);
     }, s => Fly(s, 30));
 
+    // ---- the screens the rocket has left ----
+
+    const string Before = "Предыдущий экран", After = "Следующий экран", ToRocket = "Вернуться к ракете";
+    /// <summary>One flight a day, always at nine in the morning, the last one yesterday: so the achievements for a day do not depend on the hour of the check.</summary>
+    static void Fly(Store s, params (double Minutes, int Rounds)[] flights) => History.Write(s.Folder, flights.Select((f, i) => History.Fly(DateTime.Today.AddDays(i - flights.Length).AddHours(9), f.Minutes, true, 3, f.Rounds)).ToList());
+    static string[] Focus(Hidden h) => [.. h.Named<PanoramaView>("Space").Earned.Where(Awards.Focus.Contains).Except(["lark", "guitar", "newYear", "cosmonautics", "smallStep", "sputnik"]).Order()];
+
+    /// <summary>Two flights, the second one over the Moon: what the first one has brought stays with the Earth, and the new screen begins empty.</summary>
+    [Fact] public void Every_screen_keeps_its_own_things_and_can_be_opened_again() => Hidden.Run(h =>
+    {
+        void Now() { Assert.Contains("На пути к Марсу", h.Texts); Assert.Contains("Марс", h.Texts); Assert.Equal(1, Skin.Leg); Assert.NotNull(h.Named<PanoramaView>("Space").Position); Assert.DoesNotContain(ToRocket, h.Buttons); Assert.DoesNotContain(After, h.Buttons); /* what is ahead stays a surprise */ Assert.Contains(Before, h.Buttons); }
+        void Past() { Assert.Contains("Земля — Луна", h.Texts); Assert.Contains("Луна", h.Texts); Assert.Contains("Пройдено " + Plain(Core.Texts.Day(DateTimeOffset.Now.AddDays(-1))), Texts(h)); Assert.Equal(0, Skin.Leg); Assert.Null(h.Named<PanoramaView>("Space").Position); Assert.Contains(ToRocket, h.Buttons); Assert.Contains(After, h.Buttons); Assert.DoesNotContain(Before, h.Buttons); Assert.DoesNotContain(h.Texts, t => t.StartsWith("До Марса")); }
+        Now(); Assert.Empty(Focus(h)); Ready(h, t => t.Exists(x => x.StartsWith("Телескоп «Джеймс Уэбб»")) && t.Exists(x => x == "Земля") && !t.Exists(x => x.StartsWith("Первый полёт")) && !t.Exists(x => x.StartsWith("МКС")), "only what belongs to the way to Mars"); Assert.Equal("Дальше ракета ещё не летала", h.Named<Button>("Later").ToolTip); Assert.Equal("Предыдущий экран\nЗемля — Луна", h.Named<Button>("Earlier").ToolTip);
+        h.Click(Before); Past(); Assert.Equal(["first", "gagarin", "lettuce", "marathon", "tern", "tomato"], Focus(h)); Ready(h, t => new[] { "Первый полёт", "Марафон", "Первый помидор", "Космический салат", "МКС", "Черепахи" }.All(n => t.Exists(x => x.StartsWith(n))) && !t.Exists(x => x.StartsWith("Телескоп «Джеймс Уэбб»")), "everything from the way to the Moon"); Assert.Equal(6, Tips(h, true).Count); Assert.DoesNotContain(Tips(h, true), t => t.StartsWith("Неизвестная точка")); Assert.Equal("Следующий экран\nЛуна — Марс", h.Named<Button>("Later").ToolTip);
+        h.Click("25"); Past(); h.Click(After); Now(); Assert.Empty(Focus(h)); h.Click(Before); Past(); h.Click(ToRocket); Now(); // another plan for the next flight does not turn the page
+        // Everywhere else and at the start of a flight the rocket is where it is
+        foreach (string page in new[] { "Списки", "Ачивки", "Статистика", "Настройки" }) { h.Click(Before); Past(); h.Click(page); Assert.Equal(1, Skin.Leg); h.Click("Полёт"); Now(); } h.Click(Before); h.Named<RadioButton>("NavFlight").RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); h.Layout(); Now();
+        h.Click(Before); Past(); h.Click("Старт"); Now(); Assert.Equal(250, h.Store.Points());
+    }, s => Fly(s, (150, 6), (100, 4)));
+
+    [Fact] public void Before_the_Moon_there_is_nothing_to_go_back_to() => Hidden.Run(h => { Assert.DoesNotContain(Before, h.Buttons); Assert.DoesNotContain(After, h.Buttons); Assert.Equal(Visibility.Collapsed, h.Named<UIElement>("Pager").Visibility); }, s => Fly(s, 209));
+
+    /// <summary>From the end of the route back to the Earth and forward again, in every language: each screen once, and no title lies over the place it is about, even in the smallest window.</summary>
+    [Theory] [InlineData("ru")] [InlineData("en")] [InlineData("cs")] public void All_screens_can_be_turned_over_like_pages(string code) => Hidden.Run(h =>
+    {
+        Loc.Use(code); h.Width = 1064; h.Height = 581; h.Layout(); var title = h.Named<TextBlock>("WayTitle"); var space = h.Named<PanoramaView>("Space"); string before = Loc.T("home.earlier"), after = Loc.T("home.later"); int last = Legs.Count - 1;
+        void On(int leg) { Assert.Equal((leg, leg), (Skin.Leg, space.Leg)); if (leg < last) Assert.Equal(Legs.Name(leg), title.Text); Assert.Contains(Legs.Goal(leg).Name, h.Texts); Assert.Equal((leg > 0, leg < last, leg < last), (h.Buttons.Contains(before), h.Buttons.Contains(after), h.Buttons.Contains(Loc.T("home.toRocket")))); Fits(); }
+        void Fits() { double right = title.TranslatePoint(new(title.ActualWidth, 0), h.Root).X; Assert.True(right < space.GoalLeft, $"{code}: «{title.Text}» ends at {right:0}, the goal begins at {space.GoalLeft:0}"); }
+        On(last); for (int leg = last - 1; leg >= 0; leg--) { h.Click(before); On(leg); } for (int leg = 1; leg <= last; leg++) { h.Click(after); On(leg); }
+        foreach (var s in Route.Stops.Skip(1)) { title.Text = Loc.T("home.way", s.To); h.Invoke("FitTitle"); h.Layout(5); Fits(); } // the titles of the way itself have the same buttons before them
+    }, s => Fly(s, 77000));
+
     /// <summary>When several things share a place, the text is about the one that is there at this moment.</summary>
     [Fact] public void The_text_follows_what_stands_there_now() => Hidden.Run(h =>
     {

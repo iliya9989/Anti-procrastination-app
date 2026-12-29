@@ -70,7 +70,6 @@ static class Things
         new("phobos", 2, f => f.Over(-22, 24), _ => Circling(Lump(5, 31, null, .8), Lump(2, 32, null, .9), 17, 6, 70), 24, 18),
         new("rover", 2, Home, f => Rover(f)) { Behind = true },
         new("helicopter", 2, f => f.Over(-76, 12), _ => Helicopter(), 20, 16),
-        new("roadster", 2, At(.505, .7), _ => Drawn("roadster", 1.5, .55), 27, 13),
         new("meteors", 2, At(.9, .68), _ => Shower(7, 3.1, -.82, .57, 46, 32, GoldTail), 40, 28),
         new("dawn", 2, At(.7, .68), _ => Dawn(), 34, 12),
 
@@ -91,7 +90,6 @@ static class Things
         new("voyager", 4, At(.655, .7), _ => Drawn("voyager", 1.2, .4), 31, 15),
         new("leonids", 4, At(.92, .38), _ => Shower(12, 2.3, -.45, .89, 46, 50, GoldTail), 40, 40),
         new("cassini", 4, At(.79, .69), _ => Drawn("cassini", 1.4, .5), 17, 16),
-        new("trojans", 4, At(.93, .68), _ => Swarm(66), 26, 26),
 
         // ---- behind Saturn ----
         new("border", 5, Home, f => Edge(f)) { Behind = true },
@@ -148,9 +146,9 @@ static class Things
         new("infants", 12, At(.92, .64), _ => Deep.Infants(), 27, 19),
         new("edge", 12, At(.815, .3), f => Deep.Feast(f)),
 
-        // ---- wherever the rocket is ----
-        .. Everywhere((.52, .47), (.5, .52), (.5, .51), (.73, .5), (.72, .5), (.395, .46), (.45, .5), (.43, .48), (.66, .5), (.42, .5), (.7, .5), (.5, .5), (.5, .47)).Select(x => new Thing("first", x.Leg, At(x.X, x.Y), Gifts.All["first"].Make, 14, 15)),
-        .. Everywhere((.935, .57), (.595, .16), (.7, .46), (.585, .14), (.595, .16), (.93, .53), (.6, .16), (.68, .16), (.6, .16), (.71, .15), (.7, .15), (.71, .15), (.72, .15)).Select(x => new Thing("clean", x.Leg, At(x.X, x.Y), Gifts.All["clean"].Make, 13, 13)),
+        // ---- for the way of flying: what nearly everybody earns before the Moon, and the constellations, which are too wide for a free place ----
+        new("first", 0, At(.52, .47), Gifts.All["first"].Make, 14, 15),
+        new("clean", 0, At(.935, .57), Gifts.All["clean"].Make, 13, 13),
         .. Everywhere((.6, .14), (.5, .13), (.935, .5), (.5, .13), (.5, .13), (.53, .12), (.5, .13), (.56, .13), (.5, .13), (.93, .47), (.93, .47), (.93, .47), (.93, .47)).Select(x => new Thing("five", x.Leg, At(x.X, x.Y), x.Leg == 5 ? _ => Cassiopeia() : Gifts.All["five"].Make, 36, 18) { Says = x.Leg == 5 ? () => Loc.T("award.five") + "\n" + Loc.T("award.fiveText") + "\n" + Loc.T("thing.six") : null }),
     ];
 

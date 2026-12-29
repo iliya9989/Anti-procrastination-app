@@ -10,9 +10,12 @@ export function testCopy(folder = path.join(root, '.tools', 'extension-test' + o
   if (n === t) throw new Error('the ports have moved'); fs.writeFileSync(f, n); return folder;
 }
 
+// Another Chrome can be tried before the person gets it: FOCUS_ROCKET_CHROME is its chrome.exe, FOCUS_ROCKET_CHROME_ARGS are more switches for it
+const EXE = process.env.FOCUS_ROCKET_CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe', MORE = (process.env.FOCUS_ROCKET_CHROME_ARGS || '').split(' ').filter(Boolean);
+
 export class Chrome {
   constructor(args = [], name = 'main') {
-    this.p = spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', ['--remote-debugging-pipe', '--enable-unsafe-extension-debugging', `--user-data-dir=${path.join(root, '.tools', 'chrome-test-' + name + own)}`, '--no-first-run', '--no-default-browser-check', ...(process.env.FOCUS_ROCKET_SOUND ? [] : ['--mute-audio']), '--hide-crash-restore-bubble', ...args, 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+    this.p = spawn(EXE, [...MORE, '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', `--user-data-dir=${path.join(root, '.tools', 'chrome-test-' + name + own)}`, '--no-first-run', '--no-default-browser-check', ...(process.env.FOCUS_ROCKET_SOUND ? [] : ['--mute-audio']), '--hide-crash-restore-bubble', ...args, 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
     this.n = 0; this.waiting = new Map(); let buf = Buffer.alloc(0); this.gone = new Promise(r => this.p.on('exit', r));
     this.p.stdio[4].on('data', d => { buf = Buffer.concat([buf, d]); let i; while ((i = buf.indexOf(0)) >= 0) { const m = JSON.parse(buf.subarray(0, i).toString('utf8')); buf = buf.subarray(i + 1); if (m.id) { const w = this.waiting.get(m.id); this.waiting.delete(m.id); m.error ? w.rej(new Error(m.error.message)) : w.res(m.result); } } });
     this.p.stdio[3].on('error', () => {});
